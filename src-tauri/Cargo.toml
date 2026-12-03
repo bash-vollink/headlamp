@@ -1,0 +1,41 @@
+[package]
+name = "headlamp"
+version = "0.1.0"
+description = "A fast, extensible macOS launcher"
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "headlamp_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = ["macos-private-api", "tray-icon", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+tauri-nspanel = "2.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+log = "0.4"
+env_logger = "0.11"
+nucleo-matcher = "0.3"
+notify = "8"
+plist = "1"
+parking_lot = "0.12"
+percent-encoding = "2"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Keep dev builds snappy for the hot path (fuzzy matching, icon encoding).
+[profile.dev.package."*"]
+opt-level = 2
