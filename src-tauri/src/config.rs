@@ -49,7 +49,10 @@ impl Config {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(cfg) => cfg,
                 Err(e) => {
-                    log::error!("config: {} is invalid ({e}); using defaults", path.display());
+                    log::error!(
+                        "config: {} is invalid ({e}); using defaults",
+                        path.display()
+                    );
                     Self::default()
                 }
             },
@@ -70,10 +73,10 @@ impl Config {
 }
 
 pub fn expand_tilde(p: &str) -> PathBuf {
-    if let Some(rest) = p.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(rest);
-        }
+    if let Some(rest) = p.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest);
     }
     PathBuf::from(p)
 }

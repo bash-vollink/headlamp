@@ -34,13 +34,17 @@ pub struct AppState {
 }
 
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,headlamp_lib=info"))
-        .format_timestamp_millis()
-        .init();
+    env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,headlamp_lib=info"),
+    )
+    .format_timestamp_millis()
+    .init();
 
     tauri::Builder::default()
         .plugin(tauri_nspanel::init())
-        .register_uri_scheme_protocol("icon", |_ctx, req| providers::apps::handle_icon_request(&req))
+        .register_uri_scheme_protocol("icon", |_ctx, req| {
+            providers::apps::handle_icon_request(&req)
+        })
         .invoke_handler(tauri::generate_handler![
             commands::search,
             commands::activate,

@@ -65,9 +65,12 @@ pub fn prewarm(paths: Vec<PathBuf>) {
         });
 }
 
+type Png = Arc<Vec<u8>>;
+
 struct IconCache {
     dir: PathBuf,
-    mem: RwLock<HashMap<PathBuf, (u64, Arc<Vec<u8>>)>>,
+    /// bundle path → (version key, PNG bytes)
+    mem: RwLock<HashMap<PathBuf, (u64, Png)>>,
     /// AppKit drawing is serialized; it's cheap and avoids any shared-state surprises.
     render: Mutex<()>,
 }
@@ -75,20 +78,26 @@ struct IconCache {
 fn cache() -> &'static IconCache {
     static CACHE: OnceLock<IconCache> = OnceLock::new();
     CACHE.get_or_init(|| {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
         let dir = home.join("Library/Caches/dev.headlamp.launcher/icons");
         let _ = std::fs::create_dir_all(&dir);
-        IconCache { dir, mem: RwLock::new(HashMap::new()), render: Mutex::new(()) }
+        IconCache {
+            dir,
+            mem: RwLock::new(HashMap::new()),
+            render: Mutex::new(()),
+        }
     })
 }
 
 impl IconCache {
     fn get(&self, bundle: &Path) -> Option<Arc<Vec<u8>>> {
         let key = version_key(bundle);
-        if let Some((k, png)) = self.mem.read().get(bundle) {
-            if *k == key {
-                return Some(png.clone());
-            }
+        if let Some((k, png)) = self.mem.read().get(bundle)
+            && *k == key
+        {
+            return Some(png.clone());
         }
         let file = self.dir.join(format!("{key:016x}.png"));
         let png = match std::fs::read(&file) {
@@ -103,7 +112,9 @@ impl IconCache {
             }
         };
         let png = Arc::new(png);
-        self.mem.write().insert(bundle.to_path_buf(), (key, png.clone()));
+        self.mem
+            .write()
+            .insert(bundle.to_path_buf(), (key, png.clone()));
         Some(png)
     }
 }
@@ -156,10 +167,8 @@ fn render_png(path: &Path, px: isize) -> Option<Vec<u8>> {
         );
         ctx.flushGraphics();
         NSGraphicsContext::restoreGraphicsState_class();
-        let data = rep.representationUsingType_properties(
-            NSBitmapImageFileType::PNG,
-            &NSDictionary::new(),
-        )?;
+        let data = rep
+            .representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())?;
         Some(data.to_vec())
     })
 }

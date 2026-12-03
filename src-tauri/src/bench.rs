@@ -8,7 +8,9 @@ use tauri::{AppHandle, Manager};
 use crate::{AppState, panel};
 
 pub fn maybe_start(app: &AppHandle) {
-    let Some(cycles) = std::env::var("HEADLAMP_BENCH").ok().and_then(|v| v.parse::<u32>().ok())
+    let Some(cycles) = std::env::var("HEADLAMP_BENCH")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
     else {
         return;
     };

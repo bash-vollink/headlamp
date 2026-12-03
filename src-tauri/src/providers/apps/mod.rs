@@ -59,7 +59,7 @@ fn to_item(app: &scan::AppBundle) -> Item {
     Item {
         id: app.path.to_string_lossy().into_owned(),
         title: app.name.clone(),
-        subtitle: app.path.parent().map(|p| pretty_dir(p)),
+        subtitle: app.path.parent().map(pretty_dir),
         keywords,
         icon: Some(icons::icon_url(&app.path)),
         kind: "Application",
@@ -106,5 +106,9 @@ impl Provider for AppsProvider {
 
 /// Start the watcher/timer. Separate from `Provider::start` because it needs the Arc.
 pub fn start_background(provider: &Arc<AppsProvider>) {
-    watch::spawn(provider.clone(), provider.dirs.clone(), provider.rescan_interval);
+    watch::spawn(
+        provider.clone(),
+        provider.dirs.clone(),
+        provider.rescan_interval,
+    );
 }

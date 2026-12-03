@@ -1,0 +1,101 @@
+# Headlamp
+
+A fast, personal macOS launcher (Raycast replacement), built with Tauri 2: a
+Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
+
+Step 2 status: the core launcher (application search). Clipboard history, window
+management, AI chat and external extensions come later as *providers*; see
+[AGENTS.md](AGENTS.md).
+
+## Requirements
+
+- macOS 13+ (developed on macOS 26, Apple Silicon)
+- Xcode or the Command Line Tools
+- Rust 1.92+ (rustup or Homebrew)
+- Node 20+ and npm
+
+## Run (development)
+
+```bash
+npm install
+npm run tauri dev
+```
+
+There's no Dock icon. Look for the lamp icon in the menu bar (Open / Rescan
+Applications / Open Config Folder / Quit) and press **Option+Space**.
+
+## Build a release app
+
+```bash
+npm run tauri build
+```
+
+Output: `src-tauri/target/release/bundle/macos/Headlamp.app`. Copy it to
+`/Applications` and add it to Login Items to start it at login. The build is
+unsigned; on first open you may need right-click → Open.
+
+## Use
+
+| Key | Action |
+| --- | --- |
+| Option+Space | Show / hide |
+| type | Fuzzy filter |
+| ↑ ↓ or Ctrl+P / Ctrl+N | Move selection |
+| Enter (or click) | Launch, then hide |
+| Esc | Hide (it also hides when you click elsewhere) |
+
+Results are ranked by fuzzy match score plus a boost for apps you launch often
+and recently.
+
+## Configuration
+
+`~/Library/Application Support/dev.headlamp.launcher/config.json` is created on
+first run:
+
+```json
+{
+  "hotkey": "Alt+Space",
+  "app_dirs": ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+               "~/Applications", "/System/Library/CoreServices/Finder.app"],
+  "rescan_interval_secs": 600,
+  "max_results": 50
+}
+```
+
+`hotkey` uses the tauri-plugin-global-shortcut syntax (`Alt+Space`,
+`CmdOrCtrl+Shift+Space`, ...). Restart Headlamp after editing.
+
+Other files: launch history at `.../dev.headlamp.launcher/frecency.json`;
+icon cache at `~/Library/Caches/dev.headlamp.launcher/icons/` (safe to delete).
+
+## Tests and benchmarks
+
+```bash
+cd src-tauri && cargo test
+```
+
+```bash
+HEADLAMP_BENCH=30 src-tauri/target/release/bundle/macos/Headlamp.app/Contents/MacOS/headlamp
+```
+
+Bench mode shows and hides the panel 30 times through the hotkey code path while
+the UI types test queries, then logs p50/p95 latencies and exits.
+`HEADLAMP_BENCH_HOLD_MS` sets how long each show lasts. Normal runs log a
+summary every 20 samples, and again on Quit.
+
+Release build, M-series Mac, 161 apps, 60 Hz display:
+
+| Metric | p50 | p95 |
+| --- | --- | --- |
+| Hotkey handler → panel ordered front (native) | 2.6 ms | 12 ms |
+| Hotkey handler → UI event received | 0.7 ms | 2.2 ms |
+| **Hotkey handler → panel painted** | **32 ms** | **40 ms** |
+| Rust search core | 0.08 ms | 0.23 ms |
+| Search IPC round trip (UI) | 2 ms | 5 ms |
+| **Keystroke → results painted** | **18 ms** | **27 ms** |
+| App index at startup | 53 ms | |
+| Icon prewarm (background, cold cache) | 236 ms | |
+
+"Painted" means after the next frame the webview renders (rAF plus a posted
+task). Both headline numbers are about two 60 Hz frames and one frame: what's
+left is display pipeline time, not Rust or IPC.

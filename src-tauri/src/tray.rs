@@ -12,7 +12,13 @@ const ICON: &[u8] = include_bytes!("../icons/tray/tray-template@2x.png");
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let hotkey = app.state::<AppState>().config.hotkey.clone();
-    let open = MenuItem::with_id(app, "open", format!("Open Headlamp  ({hotkey})"), true, None::<&str>)?;
+    let open = MenuItem::with_id(
+        app,
+        "open",
+        format!("Open Headlamp  ({hotkey})"),
+        true,
+        None::<&str>,
+    )?;
     let rescan = MenuItem::with_id(app, "rescan", "Rescan Applications", true, None::<&str>)?;
     let config = MenuItem::with_id(app, "config", "Open Config Folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Headlamp", true, Some("CmdOrCtrl+Q"))?;

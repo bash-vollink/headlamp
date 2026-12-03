@@ -35,13 +35,17 @@ impl Metrics {
         let v = s.entry(name.to_owned()).or_default();
         v.push(value);
         log::debug!("metric {name} = {value:.2}");
-        if v.len() % LOG_EVERY == 0 {
+        if v.len().is_multiple_of(LOG_EVERY) {
             log::info!("{}", fmt(&summarize(name, v)));
         }
     }
 
     pub fn summaries(&self) -> Vec<Summary> {
-        self.samples.lock().iter().map(|(k, v)| summarize(k, v)).collect()
+        self.samples
+            .lock()
+            .iter()
+            .map(|(k, v)| summarize(k, v))
+            .collect()
     }
 
     pub fn log_all(&self) {

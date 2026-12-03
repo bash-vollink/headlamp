@@ -23,7 +23,9 @@ pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchR
     let t = Instant::now();
     let results = {
         let frecency = state.frecency.lock();
-        state.engine.search(&state.registry, &frecency, &query, state.config.max_results)
+        state
+            .engine
+            .search(&state.registry, &frecency, &query, state.config.max_results)
     };
     let core_us = t.elapsed().as_micros() as u64;
     if !query.is_empty() {
@@ -39,7 +41,10 @@ pub async fn activate(
     id: String,
 ) -> Result<Outcome, String> {
     let (pid, item) = split_global_id(&id).ok_or("malformed id")?;
-    let provider = state.registry.get(pid).ok_or_else(|| format!("unknown provider {pid}"))?;
+    let provider = state
+        .registry
+        .get(pid)
+        .ok_or_else(|| format!("unknown provider {pid}"))?;
     let outcome = provider.activate(&app, item)?;
     if matches!(outcome, Outcome::Hide) {
         panel::hide(&app);

@@ -32,11 +32,17 @@ impl Frecency {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        Self { path: Some(path), entries }
+        Self {
+            path: Some(path),
+            entries,
+        }
     }
 
     pub fn in_memory() -> Self {
-        Self { path: None, entries: HashMap::new() }
+        Self {
+            path: None,
+            entries: HashMap::new(),
+        }
     }
 
     pub fn record(&mut self, id: &str) {
@@ -48,7 +54,9 @@ impl Frecency {
 
     /// Ranking boost for `id`, in nucleo score units (0..=MAX_BOOST).
     pub fn boost(&self, id: &str, now: u64) -> u32 {
-        let Some(e) = self.entries.get(id) else { return 0 };
+        let Some(e) = self.entries.get(id) else {
+            return 0;
+        };
         let freq = 12.0 * (1.0 + e.count as f64).ln();
         let age_days = now.saturating_sub(e.last_used) as f64 / 86_400.0;
         let recency = 0.5 + 0.5 * 0.5f64.powf(age_days / HALF_LIFE_DAYS);
@@ -57,7 +65,9 @@ impl Frecency {
 
     fn save(&self) {
         let Some(path) = &self.path else { return };
-        let Ok(text) = serde_json::to_string(&self.entries) else { return };
+        let Ok(text) = serde_json::to_string(&self.entries) else {
+            return;
+        };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -70,7 +80,10 @@ impl Frecency {
 }
 
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -82,15 +95,39 @@ mod tests {
         let mut f = Frecency::in_memory();
         let t = now();
         assert_eq!(f.boost("a", t), 0);
-        f.entries.insert("a".into(), Entry { count: 1, last_used: t });
+        f.entries.insert(
+            "a".into(),
+            Entry {
+                count: 1,
+                last_used: t,
+            },
+        );
         let one = f.boost("a", t);
-        f.entries.insert("a".into(), Entry { count: 10, last_used: t });
+        f.entries.insert(
+            "a".into(),
+            Entry {
+                count: 10,
+                last_used: t,
+            },
+        );
         let ten = f.boost("a", t);
-        f.entries.insert("a".into(), Entry { count: 10_000, last_used: t });
+        f.entries.insert(
+            "a".into(),
+            Entry {
+                count: 10_000,
+                last_used: t,
+            },
+        );
         assert!(one > 0 && ten > one);
         assert_eq!(f.boost("a", t), MAX_BOOST as u32);
         // A month without use roughly halves the boost.
-        f.entries.insert("a".into(), Entry { count: 10, last_used: t });
+        f.entries.insert(
+            "a".into(),
+            Entry {
+                count: 10,
+                last_used: t,
+            },
+        );
         let later = f.boost("a", t + 30 * 86_400);
         assert!(later < ten && later * 2 >= ten - 2);
     }

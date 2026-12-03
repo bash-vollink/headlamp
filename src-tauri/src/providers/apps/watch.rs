@@ -17,10 +17,10 @@ pub fn spawn(provider: Arc<AppsProvider>, dirs: Vec<PathBuf>, interval: Duration
         .spawn(move || {
             let (tx, rx) = channel::<()>();
             let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-                if let Ok(ev) = res {
-                    if !matches!(ev.kind, notify::EventKind::Access(_)) {
-                        let _ = tx.send(());
-                    }
+                if let Ok(ev) = res
+                    && !matches!(ev.kind, notify::EventKind::Access(_))
+                {
+                    let _ = tx.send(());
                 }
             });
             // Keep the watcher alive for the life of this thread.

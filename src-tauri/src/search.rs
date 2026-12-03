@@ -38,7 +38,9 @@ struct Candidate {
 
 impl SearchEngine {
     pub fn new() -> Self {
-        Self { matcher: Mutex::new(Matcher::new(Config::DEFAULT)) }
+        Self {
+            matcher: Mutex::new(Matcher::new(Config::DEFAULT)),
+        }
     }
 
     pub fn search(
@@ -60,7 +62,12 @@ impl SearchEngine {
                 for item in cat.iter() {
                     let id = global_id(p.id(), &item.id);
                     let score = frecency.boost(&id, now);
-                    cands.push(Candidate { id, item: item.clone(), score, title_matched: false });
+                    cands.push(Candidate {
+                        id,
+                        item: item.clone(),
+                        score,
+                        title_matched: false,
+                    });
                 }
             }
             sort(&mut cands);
@@ -89,13 +96,23 @@ impl SearchEngine {
                     };
                     let id = global_id(p.id(), &item.id);
                     let score = best + frecency.boost(&id, now);
-                    cands.push(Candidate { id, item: item.clone(), score, title_matched });
+                    cands.push(Candidate {
+                        id,
+                        item: item.clone(),
+                        score,
+                        title_matched,
+                    });
                 }
             }
             for (item, s) in p.query(query) {
                 let id = global_id(p.id(), &item.id);
                 let score = s + frecency.boost(&id, now);
-                cands.push(Candidate { id, item, score, title_matched: false });
+                cands.push(Candidate {
+                    id,
+                    item,
+                    score,
+                    title_matched: false,
+                });
             }
         }
 
@@ -107,7 +124,11 @@ impl SearchEngine {
             .map(|c| {
                 indices.clear();
                 if c.title_matched {
-                    pattern.indices(Utf32Str::new(&c.item.title, &mut buf), &mut matcher, &mut indices);
+                    pattern.indices(
+                        Utf32Str::new(&c.item.title, &mut buf),
+                        &mut matcher,
+                        &mut indices,
+                    );
                     indices.sort_unstable();
                     indices.dedup();
                 }
@@ -122,7 +143,12 @@ fn sort(cands: &mut [Candidate]) {
         b.score
             .cmp(&a.score)
             .then_with(|| a.item.title.len().cmp(&b.item.title.len()))
-            .then_with(|| a.item.title.to_lowercase().cmp(&b.item.title.to_lowercase()))
+            .then_with(|| {
+                a.item
+                    .title
+                    .to_lowercase()
+                    .cmp(&b.item.title.to_lowercase())
+            })
     });
 }
 
@@ -194,8 +220,14 @@ mod tests {
     fn initials_and_keywords_match() {
         let (reg, fr) = setup();
         let e = SearchEngine::new();
-        assert_eq!(e.search(&reg, &fr, "vsc", 10)[0].title, "Visual Studio Code");
-        assert_eq!(e.search(&reg, &fr, "prefer", 10)[0].title, "System Settings");
+        assert_eq!(
+            e.search(&reg, &fr, "vsc", 10)[0].title,
+            "Visual Studio Code"
+        );
+        assert_eq!(
+            e.search(&reg, &fr, "prefer", 10)[0].title,
+            "System Settings"
+        );
     }
 
     #[test]
@@ -203,7 +235,11 @@ mod tests {
         let (reg, mut fr) = setup();
         let e = SearchEngine::new();
         let first = e.search(&reg, &fr, "te", 10)[0].title.clone();
-        let other = if first == "Terminal" { "TextEdit" } else { "Terminal" };
+        let other = if first == "Terminal" {
+            "TextEdit"
+        } else {
+            "Terminal"
+        };
         for _ in 0..5 {
             fr.record(&global_id("t", other));
         }

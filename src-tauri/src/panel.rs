@@ -4,6 +4,9 @@
 //!
 //! All AppKit calls must happen on the main thread: use `on_main`.
 
+// `panel_event!` requires explicit `-> ()` return types.
+#![allow(clippy::unused_unit)]
+
 use objc2_app_kit::NSScreen;
 use serde::Serialize;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -46,7 +49,9 @@ pub struct Shown {
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
-    let window = app.get_webview_window(LABEL).expect("main window in tauri.conf.json");
+    let window = app
+        .get_webview_window(LABEL)
+        .expect("main window in tauri.conf.json");
     let panel = window.to_panel::<LauncherPanel>()?;
 
     // Above normal and floating windows, including over full-screen apps.
@@ -84,7 +89,9 @@ pub fn on_main<F: FnOnce(&AppHandle) + Send + 'static>(app: &AppHandle, f: F) {
 }
 
 pub fn is_visible(app: &AppHandle) -> bool {
-    app.get_webview_panel(LABEL).map(|p| p.is_visible()).unwrap_or(false)
+    app.get_webview_panel(LABEL)
+        .map(|p| p.is_visible())
+        .unwrap_or(false)
 }
 
 pub fn toggle(app: &AppHandle, triggered: Instant, triggered_at: f64) {
@@ -99,10 +106,19 @@ pub fn toggle(app: &AppHandle, triggered: Instant, triggered_at: f64) {
 
 /// Must be called on the main thread.
 pub fn show(app: &AppHandle, triggered: Instant, triggered_at: f64, bench: bool) {
-    let Ok(panel) = app.get_webview_panel(LABEL) else { return };
+    let Ok(panel) = app.get_webview_panel(LABEL) else {
+        return;
+    };
     position_on_mouse_screen(&panel);
     // Tell the UI first so it can reset state while the window is ordered in.
-    let _ = app.emit_to(LABEL, "panel:shown", Shown { triggered_at, bench });
+    let _ = app.emit_to(
+        LABEL,
+        "panel:shown",
+        Shown {
+            triggered_at,
+            bench,
+        },
+    );
     panel.show_and_make_key();
     let ms = triggered.elapsed().as_secs_f64() * 1000.0;
     app.state::<AppState>().metrics.record("show_native_ms", ms);
@@ -111,7 +127,9 @@ pub fn show(app: &AppHandle, triggered: Instant, triggered_at: f64, bench: bool)
 /// Hide the panel. Safe to call from any thread.
 pub fn hide(app: &AppHandle) {
     on_main(app, |app| {
-        let Ok(panel) = app.get_webview_panel(LABEL) else { return };
+        let Ok(panel) = app.get_webview_panel(LABEL) else {
+            return;
+        };
         if panel.is_visible() {
             panel.hide();
             let _ = app.emit_to(LABEL, "panel:hidden", ());
@@ -121,7 +139,9 @@ pub fn hide(app: &AppHandle) {
 
 /// Center horizontally on the screen under the mouse, near the top (like Spotlight).
 fn position_on_mouse_screen(panel: &tauri_nspanel::PanelHandle<tauri::Wry>) {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
     let mouse = NSEvent::mouseLocation();
     let screens = NSScreen::screens(mtm);
     let screen = screens
@@ -145,5 +165,8 @@ fn contains(r: NSRect, p: NSPoint) -> bool {
 }
 
 pub fn epoch_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
 }
