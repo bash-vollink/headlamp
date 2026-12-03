@@ -68,6 +68,11 @@ pub fn run() {
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
             let handle = app.handle().clone();
+            {
+                // SIGTERM (e.g. scripts/build.sh --install) quits cleanly, stopping extensions.
+                let h = handle.clone();
+                platform::signals::on_terminate(move || h.exit(0));
+            }
 
             let config = Config::load_or_create(&app.path().app_config_dir()?);
             let apps = AppsProvider::new(

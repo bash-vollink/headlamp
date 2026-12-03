@@ -4,3 +4,4 @@ pub mod clipboard;
 pub mod keychain;
 pub mod paste;
 pub mod shellenv;
+pub mod signals;

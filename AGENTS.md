@@ -8,7 +8,8 @@ non-activating NSPanel. Read this before you change anything.
 ```bash
 npm install                 # once
 npm run tauri dev           # run with hot-reloading UI (Rust rebuilds on save)
-npm run tauri build         # release .app → src-tauri/target/release/bundle/macos/
+npm run tauri build         # unsigned release .app → src-tauri/target/release/bundle/macos/
+scripts/build.sh --install  # build + sign + notarize + install to /Applications + relaunch
 cd src-tauri && cargo test  # Rust unit tests (search ranking, frecency)
 npm run build               # type-check + bundle the UI only
 HEADLAMP_BENCH=30 <binary>  # latency benchmark, prints p50/p95 then exits
@@ -17,6 +18,14 @@ npm run ext -- test <dir>   # headless extension harness (= `headlamp ext test <
 npm run typecheck:ext       # type-check the TS SDK, examples and bitwarden
 npm run lint                # oxlint for the UI
 ```
+
+**Whenever there are new user-testable changes, run `scripts/build.sh --install`**
+so the user can test the signed, notarized build from /Applications. It needs the
+Developer ID identity and the `card-forge-notary` notarytool profile in the
+user's keychain; never print or copy those credentials. Check the install with
+`pgrep -fl Headlamp`, `codesign --verify --deep --strict` and `spctl -a -vv`, not
+with synthetic keypresses. The app quits cleanly on SIGTERM (stops extensions).
+Entitlements live in `src-tauri/Entitlements.plist` (currently none needed).
 
 `HEADLAMP_HOTKEY="Ctrl+Alt+Shift+Space"` overrides the configured hotkey, so a dev
 build can run next to an installed Headlamp without both grabbing Option+Space.
@@ -69,7 +78,7 @@ src-tauri/
     gui.rs                    GuiHost: sessions/view stacks → `ext:session` events, prefs, storage, ext_* commands
     provider.rs               ExtensionsProvider: extension commands in the main search
     harness.rs                `headlamp ext validate|test|install`: HarnessHost records + redacts
-  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH)
+  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
   sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py
@@ -77,7 +86,7 @@ extensions/
   bitwarden/                  first real extension (bw CLI), with test/mock-bw
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
 docs/extensions/              agent-oriented extension docs
-scripts/                      test-extensions.sh, sync-sdk.sh
+scripts/                      build.sh (sign/notarize/install), test-extensions.sh, sync-sdk.sh
 ```
 
 ## How a search works

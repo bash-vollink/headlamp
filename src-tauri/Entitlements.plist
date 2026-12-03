@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for Headlamp (Developer ID, not sandboxed).
+  WKWebView runs JavaScript in Apple's own WebContent processes, so the app itself
+  needs no JIT or unsigned-memory exceptions. Spawning extension processes, the
+  Keychain, NSPasteboard and CGEvent paste (Accessibility, a TCC grant) need none
+  either. Add exceptions here only with a concrete reason.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

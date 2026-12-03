@@ -28,12 +28,30 @@ Applications / Open Config Folder / Quit) and press **Option+Space**.
 ## Build a release app
 
 ```bash
-npm run tauri build
+scripts/build.sh --install
 ```
 
-Output: `src-tauri/target/release/bundle/macos/Headlamp.app`. Copy it to
-`/Applications` and add it to Login Items to start it at login. The build is
-unsigned; on first open you may need right-click → Open.
+This builds the release app, signs it with your **Developer ID Application**
+identity (hardened runtime, secure timestamp), notarizes it with `notarytool`
+(keychain profile `card-forge-notary`), staples the ticket and verifies it with
+`codesign` and `spctl`. With `--install` it then quits the running Headlamp,
+replaces `/Applications/Headlamp.app` and relaunches it. Add it to Login Items
+to start it at login.
+
+| Option | Effect |
+| --- | --- |
+| `--install` | Install to /Applications and relaunch |
+| `--no-notarize` | Sign only (faster; fine for this Mac, rejected by Gatekeeper elsewhere) |
+| `--skip-build` | Re-sign/notarize the existing bundle |
+| `HEADLAMP_SIGN_IDENTITY=<sha1>` | Pick the identity when you have several |
+| `HEADLAMP_NOTARY_PROFILE=<name>` | Use another `notarytool store-credentials` profile |
+
+On rejection the script prints the submission id and the notarization log.
+Because the signature is stable, macOS should keep Keychain and Accessibility grants
+across rebuilds (after you grant them once for the signed app).
+
+`npm run tauri build` alone still produces an unsigned
+`src-tauri/target/release/bundle/macos/Headlamp.app`.
 
 ## Use
 
