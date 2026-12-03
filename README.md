@@ -3,9 +3,10 @@
 A fast, personal macOS launcher (Raycast replacement), built with Tauri 2: a
 Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
 
-Step 2 status: the core launcher (application search). Clipboard history, window
-management, AI chat and external extensions come later as *providers*; see
-[AGENTS.md](AGENTS.md).
+Status: application search, plus an **extension system**: extensions in any
+language, speaking JSON-RPC over stdio, with list/detail/form views. A Bitwarden
+extension is included. Clipboard history, window management and AI chat come
+later as *providers*; see [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
@@ -58,7 +59,8 @@ first run:
   "app_dirs": ["/Applications", "/System/Applications", "/System/Applications/Utilities",
                "~/Applications", "/System/Library/CoreServices/Finder.app"],
   "rescan_interval_secs": 600,
-  "max_results": 50
+  "max_results": 50,
+  "extension_dev_paths": []
 }
 ```
 
@@ -68,10 +70,32 @@ first run:
 Other files: launch history at `.../dev.headlamp.launcher/frecency.json`;
 icon cache at `~/Library/Caches/dev.headlamp.launcher/icons/` (safe to delete).
 
+## Extensions
+
+Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,
+or anywhere listed in `extension_dev_paths` in `config.json` (reloaded on change):
+
+```json
+{ "extension_dev_paths": ["~/Code/headlamp/extensions/examples/hello-ts", "~/Code/headlamp/extensions/bitwarden"] }
+```
+
+Their commands show up in the main search. In extension views, Enter runs the primary
+action, ⌘K lists all actions and Esc goes back. Each extension gets a
+"Configure <name>" item for its preferences.
+
+- Write one: [docs/extensions/](docs/extensions/README.md) (start with the
+  [guide](docs/extensions/guide.md), or hand an agent the [prompt](docs/extensions/agent-prompt.md)).
+- Test one without the GUI: `Headlamp.app/Contents/MacOS/headlamp ext test <dir>`.
+- Install one: `headlamp ext install <dir> [--link]`.
+- Bitwarden: see [extensions/bitwarden/README.md](extensions/bitwarden/README.md)
+  (needs `brew install bitwarden-cli` and `bw login`).
+
 ## Tests and benchmarks
 
 ```bash
-cd src-tauri && cargo test
+cd src-tauri && cargo test     # Rust unit tests
+npm run test:ext               # validate + harness-test every extension
+npm run typecheck:ext && npm run lint
 ```
 
 ```bash

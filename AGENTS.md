@@ -12,7 +12,21 @@ npm run tauri build         # release .app → src-tauri/target/release/bundle/m
 cd src-tauri && cargo test  # Rust unit tests (search ranking, frecency)
 npm run build               # type-check + bundle the UI only
 HEADLAMP_BENCH=30 <binary>  # latency benchmark, prints p50/p95 then exits
+npm run test:ext            # validate + harness-test every extension in the repo
+npm run ext -- test <dir>   # headless extension harness (= `headlamp ext test <dir>`)
+npm run typecheck:ext       # type-check the TS SDK, examples and bitwarden
+npm run lint                # oxlint for the UI
 ```
+
+`HEADLAMP_HOTKEY="Ctrl+Alt+Shift+Space"` overrides the configured hotkey, so a dev
+build can run next to an installed Headlamp without both grabbing Option+Space.
+
+**Extensions:** everything about writing, testing and debugging extensions is in
+[docs/extensions/](docs/extensions/README.md): [guide](docs/extensions/guide.md),
+[protocol](docs/extensions/protocol.md), [manifest](docs/extensions/manifest.md),
+[cookbook](docs/extensions/cookbook.md), [testing](docs/extensions/testing.md),
+[troubleshooting](docs/extensions/troubleshooting.md) and an
+[agent prompt](docs/extensions/agent-prompt.md). Read the guide before writing one.
 
 Logging uses env_logger: `RUST_LOG=debug npm run tauri dev` prints every metric sample.
 
@@ -23,6 +37,10 @@ src/                          React UI (one window, label "main")
   App.tsx                     search box, result list, keyboard handling, bench typing
   lib/ipc.ts                  typed wrappers for every command and event (keep in sync with Rust)
   lib/perf.ts                 afterNextPaint(), report(): latency instrumentation
+  lib/keys.ts, markdown.ts    shortcut matching/formatting; markdown with raw HTML escaped
+  lib/listState.ts            per-view search text and selection, kept across push/pop
+  components/ExtensionView.tsx list/detail/form/error views for extension sessions
+  components/ActionsMenu.tsx  the ⌘K menu; Footer.tsx: toast + primary action hint
   index.css                   all styles (dark, translucent over native vibrancy)
 src-tauri/
   tauri.conf.json             window config (hidden, transparent, hudWindow effect), CSP, bundle
@@ -40,6 +58,26 @@ src-tauri/
   src/bench.rs                HEADLAMP_BENCH self-benchmark
   src/providers/mod.rs        Provider trait, Item, Outcome, Registry, global ids
   src/providers/apps/         first provider: scan.rs, icons.rs (icon:// scheme), watch.rs
+  src/main.rs                 `headlamp ext …` goes to the harness CLI; anything else starts the GUI
+  src/extensions/             extension system (see docs/extensions/)
+    schema.rs                 embeds extensions/schema/protocol.schema.json; validate(def, value)
+    rpc.rs                    JSON-RPC 2.0 parsing/building, error codes
+    manifest.rs, discovery.rs headlamp.json loading + extra checks; installed + dev paths, watcher
+    process.rs                one child process: stdio framing, timeouts, cancel, stderr → log, kill
+    runtime.rs                lazy start, per-extension start lock, idle reaper, run_command/action
+    host.rs                   `trait Host`: what an extension can ask of the host (UI, clipboard, ...)
+    gui.rs                    GuiHost: sessions/view stacks → `ext:session` events, prefs, storage, ext_* commands
+    provider.rs               ExtensionsProvider: extension commands in the main search
+    harness.rs                `headlamp ext validate|test|install`: HarnessHost records + redacts
+  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH)
+extensions/
+  schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
+  sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py
+  examples/                   hello-ts, quick-math-py (raw), hello-py-helper; each has test/harness.json
+  bitwarden/                  first real extension (bw CLI), with test/mock-bw
+  test-fixtures/misbehaving/  a deliberately broken extension for failure handling
+docs/extensions/              agent-oriented extension docs
+scripts/                      test-extensions.sh, sync-sdk.sh
 ```
 
 ## How a search works
@@ -75,8 +113,21 @@ An empty query returns every catalog item, most-used first.
 
 Planned providers that need UI beyond a list (AI chat, clipboard preview) should
 add a view switch in `App.tsx` and an `Outcome` variant, rather than putting
-their logic in the UI. External extensions are expected to be child processes
-speaking JSON over stdio, wrapped by a single `extensions` provider.
+their logic in the UI. External extensions are child processes speaking JSON-RPC
+over stdio, all wrapped by the `ext` provider (`src/extensions/`).
+
+## Changing the extension protocol
+
+1. Edit `extensions/schema/protocol.schema.json` first (add the `$defs` and an
+   `x-methods` entry with direction, kind, params, result and capability). Rust
+   validates against it at runtime, so a schema change is a behavior change.
+2. Update `extensions/sdk/typescript/protocol.ts` by hand to match, then the SDKs
+   (`headlamp.ts`, `headlamp.py`), then `npm run ext:sync-sdk` to copy the TS SDK
+   into examples that vendor it (hello-ts, bitwarden).
+3. Handle it in `process.rs` (incoming dispatch), `host.rs` (trait), `gui.rs` and
+   `harness.rs` (both hosts), and the UI (`ipc.ts`, `ExtensionView.tsx`) if visible.
+4. Document it in `docs/extensions/protocol.md`, then run `npm run typecheck:ext`
+   and `npm run test:ext`. Bump `x-protocolVersion` only for breaking changes.
 
 The AI chat provider must work with **any OpenAI-compatible API**, not one
 vendor (Nano-GPT is only one option). Configure it with a base URL, API key and
@@ -109,4 +160,11 @@ streaming. Don't hard-code vendor-specific endpoints or fields.
 - Logging: `log::info!` for lifecycle, `log::debug!` for per-event noise. No `println!`.
 - Rust uses edition 2024 with `cargo fmt` default style. The UI uses strict TS and
   function components, with no state library yet.
+- Extension safety: every message from an extension is schema-validated and
+  capability-checked before it has any effect; never bypass that. Extensions never
+  block the main thread (all their I/O is on worker threads) and are killed by
+  process group. Secrets (concealed copies, secret prefs, password fields,
+  `secrets/*`) must never reach logs or harness transcripts.
+- Don't trigger copy actions in GUI tests on a machine someone is using: they
+  overwrite the real clipboard. Use the harness, which records instead.
 - Commits: small and focused, imperative subject lines.
