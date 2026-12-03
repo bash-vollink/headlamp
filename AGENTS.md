@@ -83,6 +83,10 @@ src-tauri/
                               capture.rs (pasteboard read/write, skip rules), store.rs (SQLite, retention, search)
   src/windows/                window management provider ("win"): mod.rs (commands, restore, explainer view),
                               geometry.rs (pure placement math, AX coordinates, tests), ax.rs (AXUIElement FFI)
+  src/ai/                     AI chat provider ("ai"): mod.rs (catalog, Ask AI / Quick Answer fallbacks,
+                              ChatView, ConversationsView, ProvidersView), client.rs (OpenAI-compatible HTTP +
+                              SSE, error mapping, in-process mock server for tests), profiles.rs
+                              (ai-providers.json; keys in Keychain service dev.headlamp.launcher.ai), store.rs
   src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
@@ -91,7 +95,8 @@ extensions/
   bitwarden/                  first real extension (bw CLI), with test/mock-bw
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
 docs/extensions/              agent-oriented extension docs
-scripts/                      build.sh (sign/notarize/install), test-extensions.sh, sync-sdk.sh
+scripts/                      build.sh (sign/notarize/install), test-extensions.sh, sync-sdk.sh,
+                              mock-openai.py (local OpenAI-compatible server for trying AI chat)
 ```
 
 ## How a search works
@@ -142,6 +147,16 @@ Handler calls arrive on worker threads; the returned `NativeUi` renders, pushes,
 pops, toasts and closes the panel. Activate from `Provider::activate` and return
 `Outcome::KeepOpen`. Images can be served under the `icon://localhost/<feature>/…`
 scheme (see `clipboard_image` in `lib.rs`).
+
+AI rules: talk only to `{base}/models` and `{base}/chat/completions` with standard
+fields (no vendor-specific endpoints or parameters); keys stay in the Keychain and
+never appear in logs, files or test output; log only host, model, sizes and error
+kinds, never prompts or answers. Test against `client::mock` (in-process) or
+`scripts/mock-openai.py`, never a real API key. The chat uses a host-only `"chat"`
+view type (`ChatView` in `src/lib/ipc.ts`, `ChatBody` in `ExtensionView.tsx`); it is
+not part of the extension protocol. Rows with `Item::kind == "Fallback"` always sort
+last (`search.rs`), and providers can opt items out of frecency
+(`Provider::record_frecency`).
 
 Window rules: keep placement math in `windows/geometry.rs` (pure, AX space: origin
 top-left of the primary display, y down) and test new layouts there; AppKit

@@ -26,6 +26,9 @@ pub struct SearchEngine {
     matcher: Mutex<Matcher>,
 }
 
+/// `Item::kind` of rows that always go at the bottom of the results.
+pub const FALLBACK: &str = "Fallback";
+
 /// Keyword matches rank slightly below an equally good title match.
 const KEYWORD_PENALTY: u32 = 8;
 
@@ -77,6 +80,7 @@ impl SearchEngine {
 
         let pattern = Pattern::parse(query, CaseMatching::Ignore, Normalization::Smart);
         let mut buf = Vec::new();
+        let mut fallbacks: Vec<Candidate> = Vec::new();
         for p in registry.iter() {
             if let Some(cat) = p.catalog() {
                 for item in cat.iter() {
@@ -106,6 +110,15 @@ impl SearchEngine {
             }
             for (item, s) in p.query(query) {
                 let id = global_id(p.id(), &item.id);
+                if item.kind == FALLBACK {
+                    fallbacks.push(Candidate {
+                        id,
+                        item,
+                        score: 0,
+                        title_matched: false,
+                    });
+                    continue;
+                }
                 let score = s + frecency.boost(&id, now);
                 cands.push(Candidate {
                     id,
@@ -117,7 +130,9 @@ impl SearchEngine {
         }
 
         sort(&mut cands);
-        cands.truncate(limit);
+        cands.truncate(limit.saturating_sub(fallbacks.len()).max(1));
+        // Fallback rows ("Ask AI: …") always come last, in provider order.
+        cands.extend(fallbacks);
         let mut indices = Vec::new();
         cands
             .into_iter()
@@ -206,6 +221,43 @@ mod tests {
         let reg = Registry::new(vec![Arc::new(Fixed(Arc::new(items)))]);
         let fr = Frecency::in_memory();
         (reg, fr)
+    }
+
+    struct Fallback;
+    impl Provider for Fallback {
+        fn id(&self) -> &'static str {
+            "f"
+        }
+        fn query(&self, q: &str) -> Vec<(Item, u32)> {
+            let mut it = item(&format!("Ask AI: {q}"), &[]);
+            it.kind = FALLBACK;
+            // A high score must not lift a fallback above real matches.
+            vec![(it, 999)]
+        }
+        fn activate(&self, _: &tauri::AppHandle, _: &str) -> ProviderResult<Outcome> {
+            Ok(Outcome::KeepOpen)
+        }
+    }
+
+    #[test]
+    fn fallbacks_go_last_and_survive_the_limit() {
+        let items: Vec<Item> = (0..20).map(|i| item(&format!("Sample {i}"), &[])).collect();
+        let reg = Registry::new(vec![
+            Arc::new(Fallback) as Arc<dyn Provider>,
+            Arc::new(Fixed(Arc::new(items))),
+        ]);
+        let fr = Frecency::in_memory();
+        let r = SearchEngine::new().search(&reg, &fr, "sam", 5);
+        assert_eq!(r.len(), 5);
+        assert_eq!(r[4].title, "Ask AI: sam");
+        assert!(r[..4].iter().all(|x| x.title.starts_with("Sample")));
+        // No query: no fallback.
+        assert!(
+            SearchEngine::new()
+                .search(&reg, &fr, "", 5)
+                .iter()
+                .all(|x| x.kind != FALLBACK)
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@
 // changes because the parent keys this component by `${sessionId}:${nav}`.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as ipc from '../lib/ipc'
-import type { Action, DetailView, ExtSession, FormView, ListItem, ListView, ToastEvent } from '../lib/ipc'
+import type { Action, ChatView, DetailView, ExtSession, FormView, ListItem, ListView, ToastEvent } from '../lib/ipc'
 import { fuzzyFilter } from '../lib/fuzzy'
 import { extIcon } from '../lib/icons'
 import { matchesShortcut } from '../lib/keys'
@@ -50,7 +50,9 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault()
+      const stop = view?.type === 'chat' && view.streaming ? view.actions.find((a) => a.id === 'stop') : undefined
       if (menuOpen) setMenuOpen(false)
+      else if (stop) void run({ action: stop })
       else pop()
       return
     }
@@ -96,6 +98,8 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
     body = <div className="empty">Starting {session.extensionName}…</div>
   } else if (view.type === 'list') {
     body = <ListBody key="list" session={session} view={view} onRun={run} setActions={setCtxActions} />
+  } else if (view.type === 'chat') {
+    body = <ChatBody view={view} setActions={setCtxActions} onRun={run} valuesRef={formValuesRef} />
   } else if (view.type === 'detail') {
     body = <DetailBody view={view} setActions={setCtxActions} onRun={run} />
   } else {
@@ -111,6 +115,7 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
             ←
           </button>
           <span className="view-title">{view?.title ?? session.commandTitle}</span>
+          {view?.type === 'chat' && view.subtitle && <span className="view-subtitle">{view.subtitle}</span>}
         </div>
       )}
       <div className={`progress${loading ? ' on' : ''}`} />
@@ -425,6 +430,104 @@ function FormBody(props: {
         )
       })}
     </form>
+  )
+}
+
+function ChatBody(props: {
+  view: ChatView
+  setActions: (a: MenuAction[]) => void
+  onRun: (a: MenuAction, values?: FormValues) => void
+  valuesRef: React.MutableRefObject<() => FormValues | undefined>
+}) {
+  const { view, setActions, onRun, valuesRef } = props
+  const [text, setText] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const stick = useRef(true)
+
+  useEffect(() => setActions(view.actions.map((action) => ({ action }))), [view.actions, setActions])
+  useEffect(() => {
+    valuesRef.current = () => ({ text })
+  }, [text, valuesRef])
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+  // Follow the stream unless the user scrolled up.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [view.messages, view.error])
+
+  const send = () => {
+    const send = view.actions.find((a) => a.id === 'send')
+    if (!send || !text.trim() || view.streaming) return
+    onRun({ action: send }, { text })
+    setText('')
+    stick.current = true
+  }
+
+  const onClick = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement
+    if (t.closest('a')) e.preventDefault()
+    const btn = t.closest('.copy-code')
+    if (btn) {
+      e.preventDefault()
+      const code = btn.parentElement?.querySelector('code')?.textContent ?? ''
+      void ipc.copyText(code).then(() => {
+        btn.textContent = 'Copied'
+        window.setTimeout(() => (btn.textContent = 'Copy'), 1200)
+      })
+    }
+  }
+
+  return (
+    <div className="chat">
+      <div
+        className="chat-messages"
+        ref={scrollRef}
+        onClick={onClick}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
+        {view.messages.length === 0 && <div className="empty muted">Ask anything. ⌘M changes the model, ⌘Y opens saved chats.</div>}
+        {view.messages
+          .filter((m) => m.role !== 'system')
+          .map((m, i) => (
+            <ChatBubble key={i} role={m.role} content={m.content} streaming={!!m.streaming} />
+          ))}
+        {view.error && <div className="chat-error">⚠️ {view.error}</div>}
+      </div>
+      <textarea
+        ref={inputRef}
+        className="chat-input"
+        value={text}
+        rows={2}
+        placeholder={view.placeholder ?? 'Message…'}
+        spellCheck={false}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+            e.preventDefault()
+            send()
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+function ChatBubble({ role, content, streaming }: { role: string; content: string; streaming: boolean }) {
+  const html = useMemo(
+    () => (role === 'assistant' ? renderMarkdown(content).replace(/<pre>/g, '<pre><button class="copy-code" type="button">Copy</button>') : ''),
+    [role, content],
+  )
+  if (role === 'user') return <div className="bubble user">{content}</div>
+  return (
+    <div className={`bubble assistant${streaming ? ' streaming' : ''}`}>
+      {content ? <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} /> : <span className="muted">Thinking…</span>}
+    </div>
   )
 }
 

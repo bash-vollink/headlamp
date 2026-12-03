@@ -51,7 +51,27 @@ export type {
   Shortcut,
   View,
 } from '../../extensions/sdk/typescript/protocol.ts'
-import type { View } from '../../extensions/sdk/typescript/protocol.ts'
+import type { Action, View } from '../../extensions/sdk/typescript/protocol.ts'
+
+/** Built-in AI chat view (host-only; not part of the extension protocol). */
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  streaming?: boolean
+}
+export interface ChatView {
+  type: 'chat'
+  id?: string
+  title?: string
+  subtitle?: string
+  isLoading?: boolean
+  messages: ChatMessage[]
+  streaming: boolean
+  error?: string | null
+  placeholder?: string
+  actions: Action[]
+}
+export type AnyView = View | ChatView
 
 export interface SessionError {
   title: string
@@ -66,7 +86,7 @@ export interface ExtSession {
   extensionId: string
   extensionName: string
   commandTitle: string
-  view: View | null
+  view: AnyView | null
   depth: number
   /** Changes on push/pop/restart: local view state resets when it changes. */
   nav: number
@@ -92,6 +112,8 @@ export const extPop = (sessionId: number) => invoke<boolean>('ext_pop', { sessio
 export const extEnd = () => invoke<void>('ext_end')
 export const extRetry = (sessionId: number) => invoke<void>('ext_retry', { sessionId })
 export const extOpenLog = (path: string) => invoke<void>('ext_open_log', { path })
+/** Plain (not concealed) copy, e.g. a code block from an AI answer. */
+export const copyText = (text: string) => invoke<void>('copy_text', { text })
 
 export const onExtSession = (cb: (s: ExtSession | null) => void): Promise<UnlistenFn> =>
   listen<ExtSession | null>('ext:session', (e) => cb(e.payload))

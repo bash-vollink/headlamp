@@ -1,5 +1,6 @@
 //! Headlamp: a fast, extensible macOS launcher. See AGENTS.md for the map.
 
+mod ai;
 mod bench;
 mod clipboard;
 mod commands;
@@ -65,6 +66,7 @@ pub fn run() {
             commands::search,
             commands::activate,
             commands::hide,
+            commands::copy_text,
             commands::report_metric,
             commands::metrics_summary,
             extensions::gui::ext_query,
@@ -99,8 +101,18 @@ pub fn run() {
                 ext_host.clone(),
                 config.window_hotkeys.clone().into_iter().collect(),
             );
-            let registry =
-                Registry::new(vec![apps.clone(), ext_provider, clip.clone(), wins.clone()]);
+            let ai = ai::AiProvider::new(
+                ext_host.clone(),
+                &app.path().app_config_dir()?,
+                &app.path().app_data_dir()?,
+            );
+            let registry = Registry::new(vec![
+                apps.clone(),
+                ext_provider,
+                clip.clone(),
+                wins.clone(),
+                ai,
+            ]);
             for p in registry.iter() {
                 p.start(&handle);
             }

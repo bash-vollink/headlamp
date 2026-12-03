@@ -49,8 +49,16 @@ pub async fn activate(
     if matches!(outcome, Outcome::Hide) {
         panel::hide(&app);
     }
-    state.frecency.lock().record(&id);
+    if provider.record_frecency(item) {
+        state.frecency.lock().record(&id);
+    }
     Ok(outcome)
+}
+
+/// Plain copy from the UI (code blocks in AI answers).
+#[tauri::command]
+pub fn copy_text(text: String) {
+    crate::platform::clipboard::copy(&text, false);
 }
 
 #[tauri::command]

@@ -172,6 +172,39 @@ Ids: `left-half right-half top-half bottom-half top-left top-right bottom-left
 bottom-right left-third center-third right-third left-two-thirds right-two-thirds
 maximize almost-maximize center restore next-display previous-display`.
 
+## AI chat
+
+Works with **any OpenAI-compatible API**: OpenAI, Nano-GPT, OpenRouter, Groq,
+Together, a local Ollama / LM Studio / llama.cpp server, and so on. Nothing is tied to
+one vendor: Headlamp only uses `GET {base}/models` and `POST {base}/chat/completions`
+(streamed with `stream: true`; servers that answer with plain JSON work too).
+
+1. Run **Manage AI Providers** → it opens "Add AI Provider".
+2. Fill in a name, the **base URL** (the part before `/chat/completions`, e.g.
+   `https://nano-gpt.com/api/v1`, `https://api.openai.com/v1`, `http://localhost:11434/v1`),
+   and the **API key** (stored in your Keychain; leave empty for local servers).
+3. Press **⌘M** to fetch the model list and pick a default model, then **Save**.
+   Optional: system prompt, temperature, extra headers (`Name: value` per line).
+
+Use it:
+
+- Type a question in the main search: the last two rows are **Ask AI: …** (opens a
+  chat and sends it) and **Quick Answer: …** (a short answer, not saved unless you
+  continue it with ⌘S or a follow-up).
+- **AI Chat** starts an empty conversation; **AI Conversations** reopens or deletes
+  saved ones (stored in `ai.sqlite` in the app data folder, readable only by you).
+- In a chat: Enter sends (Shift+Enter for a new line), **Esc** stops a streaming
+  answer (and goes back when idle), ⌘. stops, ⌘⇧C copies the last answer, code blocks
+  have a Copy button, ⌘M switches model, ⌘N starts a new chat, ⌘Y lists saved chats.
+- Errors say what's wrong: rejected key (401/403), wrong base URL (404 on the
+  endpoint), unknown model, or the server unreachable.
+
+Provider settings live in `ai-providers.json` in the config folder (no keys in it);
+the default provider is the one marked "default" in Manage AI Providers (⌘D).
+
+To try it without a real key: `python3 scripts/mock-openai.py` and add a provider
+with base URL `http://127.0.0.1:8787/v1`.
+
 ## Extensions
 
 Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,

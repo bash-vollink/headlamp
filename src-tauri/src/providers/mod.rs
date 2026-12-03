@@ -66,6 +66,12 @@ pub trait Provider: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Whether activating this item should count toward frecency (false for
+    /// items whose id carries user input, like "Ask AI: <query>").
+    fn record_frecency(&self, _item_id: &str) -> bool {
+        true
+    }
+
     /// Run the item. Called off the main thread.
     fn activate(&self, app: &AppHandle, item_id: &str) -> ProviderResult<Outcome>;
 }
