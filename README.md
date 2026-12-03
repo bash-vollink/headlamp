@@ -33,7 +33,7 @@ scripts/build.sh --install
 
 This builds the release app, signs it with your **Developer ID Application**
 identity (hardened runtime, secure timestamp), notarizes it with `notarytool`
-(keychain profile `card-forge-notary`), staples the ticket and verifies it with
+(keychain profile `bv-notary`), staples the ticket and verifies it with
 `codesign` and `spctl`. With `--install` it then quits the running Headlamp,
 replaces `/Applications/Headlamp.app` and relaunches it. Add it to Login Items
 to start it at login.

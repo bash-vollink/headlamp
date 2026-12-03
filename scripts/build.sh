@@ -9,7 +9,7 @@
 #
 # Env: HEADLAMP_SIGN_IDENTITY  codesigning identity (SHA-1 or name); default: the
 #                              only "Developer ID Application" identity
-#      HEADLAMP_NOTARY_PROFILE notarytool keychain profile (default card-forge-notary)
+#      HEADLAMP_NOTARY_PROFILE notarytool keychain profile (default bv-notary)
 # Safe to re-run. Credentials stay in the keychain; nothing secret is printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -29,7 +29,7 @@ APP=src-tauri/target/release/bundle/macos/Headlamp.app
 ENT=src-tauri/Entitlements.plist
 DEST=/Applications/Headlamp.app
 BUNDLE_ID=dev.headlamp.launcher
-PROFILE=${HEADLAMP_NOTARY_PROFILE:-card-forge-notary}
+PROFILE=${HEADLAMP_NOTARY_PROFILE:-bv-notary}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/headlamp-build.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
