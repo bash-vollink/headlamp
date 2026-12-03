@@ -1,0 +1,31 @@
+{
+  "preferences": { "name": "Ada" },
+  "steps": [
+    { "comment": "list renders with sections and actions" },
+    { "run": "greetings" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/id", "equals": "en" } },
+    { "action": "copy", "item": "en" },
+    { "expect": { "method": "clipboard/copy", "path": "/text", "equals": "Hello" } },
+    { "expect": { "method": "ui/toast", "path": "/style", "equals": "success" } },
+
+    { "comment": "detail view is pushed, then popped" },
+    { "action": "details", "item": "ja" },
+    { "expect": { "method": "ui/push", "path": "/view/type", "equals": "detail" } },
+    { "pop": true },
+
+    { "comment": "form submit copies and pops" },
+    { "action": "greet", "item": "fr" },
+    { "expect": { "method": "ui/push", "path": "/view/fields/0/value", "equals": "Ada" } },
+    { "action": "submit", "form": { "who": "Grace", "excited": true } },
+    { "expect": { "method": "clipboard/copy", "path": "/text", "equals": "Bonjour, Grace!" } },
+    { "expect": { "method": "ui/pop" } },
+    { "action": "greet", "item": "fr" },
+    { "action": "submit", "form": { "who": "  ", "excited": false } },
+    { "expect": { "method": "ui/toast", "path": "/style", "equals": "failure" } },
+
+    { "comment": "no-view command copies and closes the panel" },
+    { "run": "random-greeting" },
+    { "expect": { "method": "clipboard/copy" } },
+    { "expect": { "method": "panel/close" } }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "misbehaving",
+  "name": "Misbehaving (test fixture)",
+  "version": "0.0.1",
+  "description": "Deliberately broken extension used to check that Headlamp reports problems instead of hanging. Not loaded by default.",
+  "run": { "command": "python3", "args": ["-u", "main.py"] },
+  "commands": [
+    { "id": "bad-view", "title": "Bad View", "mode": "view" },
+    { "id": "no-capability", "title": "Undeclared Capability", "mode": "no-view" },
+    { "id": "garbage", "title": "Garbage Output", "mode": "view" },
+    { "id": "hang", "title": "Never Answers", "mode": "view" },
+    { "id": "crash", "title": "Crash", "mode": "view" }
+  ]
+}

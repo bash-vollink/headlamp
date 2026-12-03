@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schema/protocol.schema.json#/$defs/Manifest",
+  "id": "hello-ts",
+  "name": "Hello (TypeScript)",
+  "version": "1.0.0",
+  "description": "Example extension: a list with actions, a detail view, a form and a no-view command.",
+  "icon": "👋",
+  "run": { "command": "node", "args": ["index.ts"] },
+  "commands": [
+    { "id": "greetings", "title": "Greetings", "subtitle": "Hello in many languages", "keywords": ["hello", "language"], "mode": "view" },
+    { "id": "random-greeting", "title": "Copy Random Greeting", "keywords": ["hello"], "mode": "no-view" }
+  ],
+  "preferences": [
+    { "id": "name", "title": "Your name", "type": "text", "default": "friend", "description": "Used in the greeting form." }
+  ],
+  "capabilities": ["clipboard", "storage"]
+}

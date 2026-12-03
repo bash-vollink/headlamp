@@ -73,7 +73,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 
     let handler = LauncherPanelEvents::new();
     let handle = app.clone();
-    handler.window_did_resign_key(move |_| hide(&handle));
+    handler.window_did_resign_key(move |_| {
+        log::debug!("panel: resigned key");
+        hide(&handle)
+    });
     panel.set_event_handler(Some(handler.as_ref()));
     Ok(())
 }
@@ -131,6 +134,7 @@ pub fn hide(app: &AppHandle) {
             return;
         };
         if panel.is_visible() {
+            log::debug!("panel: hide");
             panel.hide();
             let _ = app.emit_to(LABEL, "panel:hidden", ());
         }

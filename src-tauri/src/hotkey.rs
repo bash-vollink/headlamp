@@ -8,7 +8,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use crate::{AppState, panel};
 
 pub fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let configured = app.state::<AppState>().config.hotkey.clone();
+    // HEADLAMP_HOTKEY overrides the config (handy for running a dev build next
+    // to an installed copy without the two fighting over the same hotkey).
+    let configured = std::env::var("HEADLAMP_HOTKEY")
+        .unwrap_or_else(|_| app.state::<AppState>().config.hotkey.clone());
     let shortcut = Shortcut::from_str(&configured).or_else(|e| {
         log::error!("hotkey: can't parse {configured:?} ({e}); falling back to Alt+Space");
         Shortcut::from_str("Alt+Space")

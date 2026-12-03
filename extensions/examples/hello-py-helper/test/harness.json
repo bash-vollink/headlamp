@@ -1,0 +1,19 @@
+{
+  "steps": [
+    { "run": "notes" },
+    { "expect": { "method": "ui/render", "path": "/view/emptyView/title", "equals": "No notes yet" } },
+    { "action": "new" },
+    { "expect": { "method": "ui/push", "path": "/view/type", "equals": "form" } },
+    { "action": "save", "form": { "text": "", "secret": false }, "expectError": true },
+    { "action": "save", "form": { "text": "buy milk", "secret": false } },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/title", "equals": "buy milk" } },
+    { "action": "new" },
+    { "action": "save", "form": { "text": "door code 1234", "secret": true } },
+    { "expect": { "method": "secrets/set", "path": "/key", "equals": "note-1" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/1/title", "equals": "Secret note" } },
+    { "action": "copy", "item": "1" },
+    { "expect": { "method": "clipboard/copy", "path": "/concealed", "equals": true } },
+    { "action": "delete", "item": "0" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/title", "equals": "Secret note" } }
+  ]
+}

@@ -1,9 +1,46 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ExtensionView } from './components/ExtensionView'
+import { clearListState } from './lib/listState'
+import { Footer } from './components/Footer'
+import { Icon } from './components/Icon'
 import * as ipc from './lib/ipc'
-import type { ResultRow } from './lib/ipc'
+import type { ExtSession, ResultRow, ToastEvent } from './lib/ipc'
 import { afterNextPaint, epochNow, report } from './lib/perf'
 
 export default function App() {
+  const [session, setSession] = useState<ExtSession | null>(null)
+  const [toast, setToast] = useState<ToastEvent | null>(null)
+  const toastTimer = useRef<number | undefined>(undefined)
+
+  const showToast = useCallback((t: ToastEvent) => {
+    setToast(t)
+    window.clearTimeout(toastTimer.current)
+    const ms = t.style === 'loading' ? 15000 : t.style === 'failure' ? 6000 : 3000
+    toastTimer.current = window.setTimeout(() => setToast(null), ms)
+  }, [])
+
+  useEffect(() => {
+    const subs = [
+      ipc.onExtSession((s) => {
+        if (!s) clearListState()
+        setSession(s)
+      }),
+      ipc.onExtToast(showToast),
+      ipc.onHidden(() => {
+        void ipc.extEnd()
+        setSession(null)
+      }),
+    ]
+    return () => subs.forEach((p) => void p.then((un) => un()))
+  }, [showToast])
+
+  if (session) {
+    return <ExtensionView key={`${session.sessionId}:${session.nav}`} session={session} toast={toast} onToast={showToast} />
+  }
+  return <RootSearch toast={toast} />
+}
+
+function RootSearch({ toast }: { toast: ToastEvent | null }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ResultRow[]>([])
   const [selected, setSelected] = useState(0)
@@ -59,17 +96,19 @@ export default function App() {
     el?.scrollIntoView({ block: 'nearest' })
   }, [selected])
 
-  const launch = useCallback(
-    async (row: ResultRow | undefined) => {
-      if (!row) return
-      try {
-        await ipc.activate(row.id)
-      } catch (e) {
-        console.error('activate failed', e)
-      }
-    },
-    [],
-  )
+  const launch = useCallback(async (row: ResultRow | undefined) => {
+    if (!row) return
+    try {
+      await ipc.activate(row.id)
+    } catch (e) {
+      console.error('activate failed', e)
+    }
+  }, [])
+
+  // Coming back from an extension view: focus the search box.
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const n = results.length
@@ -94,7 +133,7 @@ export default function App() {
         ref={inputRef}
         className="search"
         value={query}
-        placeholder="Search apps…"
+        placeholder="Search apps and commands…"
         autoFocus
         spellCheck={false}
         autoCorrect="off"
@@ -117,13 +156,7 @@ export default function App() {
         ))}
         {results.length === 0 && query && <div className="empty">No results</div>}
       </div>
-      <footer className="footer">
-        <span className="brand">Headlamp</span>
-        <span className="hints">
-          <kbd>↵</kbd> Open <kbd>↑</kbd>
-          <kbd>↓</kbd> Navigate <kbd>esc</kbd> Close
-        </span>
-      </footer>
+      <Footer left="Headlamp" toast={toast} primary={results[selected]?.kind === 'Application' ? 'Open' : results.length ? 'Run' : undefined} />
     </div>
   )
 }
@@ -138,11 +171,7 @@ function Row(props: { row: ResultRow; active: boolean; onHover: () => void; onCl
       onMouseMove={active ? undefined : props.onHover}
       onClick={props.onClick}
     >
-      {row.icon ? (
-        <img className="icon" src={row.icon} alt="" width={32} height={32} loading="lazy" decoding="async" />
-      ) : (
-        <span className="icon" />
-      )}
+      <Icon src={row.icon} />
       <span className="title">
         <Highlighted text={row.title} indices={row.highlights} />
       </span>

@@ -38,3 +38,62 @@ export const reportMetric = (name: string, value: number) =>
 export const onShown = (cb: (p: ShownPayload) => void): Promise<UnlistenFn> =>
   listen<ShownPayload>('panel:shown', (e) => cb(e.payload))
 export const onHidden = (cb: () => void): Promise<UnlistenFn> => listen('panel:hidden', () => cb())
+
+// ---------------------------------------------------------------- extensions
+// View types come from the SDK's protocol.ts, mirroring the JSON Schema.
+export type {
+  Action,
+  DetailView,
+  FormField,
+  FormView,
+  ListItem,
+  ListView,
+  Shortcut,
+  View,
+} from '../../extensions/sdk/typescript/protocol.ts'
+import type { View } from '../../extensions/sdk/typescript/protocol.ts'
+
+export interface SessionError {
+  title: string
+  message: string
+  logPath: string | null
+  canRetry: boolean
+}
+
+/** The extension command currently shown in the panel (Rust owns the stack). */
+export interface ExtSession {
+  sessionId: number
+  extensionId: string
+  extensionName: string
+  commandTitle: string
+  view: View | null
+  depth: number
+  /** Changes on push/pop/restart: local view state resets when it changes. */
+  nav: number
+  loading: boolean
+  error: SessionError | null
+}
+
+export interface ToastEvent {
+  style: 'success' | 'failure' | 'info' | 'loading'
+  title: string
+  message: string | null
+  source: string
+}
+
+export const extQuery = (sessionId: number, query: string) => invoke<void>('ext_query', { sessionId, query })
+export const extAction = (
+  sessionId: number,
+  actionId: string,
+  itemId?: string,
+  formValues?: Record<string, string | boolean>,
+) => invoke<void>('ext_action', { sessionId, actionId, itemId, formValues })
+export const extPop = (sessionId: number) => invoke<boolean>('ext_pop', { sessionId })
+export const extEnd = () => invoke<void>('ext_end')
+export const extRetry = (sessionId: number) => invoke<void>('ext_retry', { sessionId })
+export const extOpenLog = (path: string) => invoke<void>('ext_open_log', { path })
+
+export const onExtSession = (cb: (s: ExtSession | null) => void): Promise<UnlistenFn> =>
+  listen<ExtSession | null>('ext:session', (e) => cb(e.payload))
+export const onExtToast = (cb: (t: ToastEvent) => void): Promise<UnlistenFn> =>
+  listen<ToastEvent>('ext:toast', (e) => cb(e.payload))
