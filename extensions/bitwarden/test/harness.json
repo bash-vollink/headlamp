@@ -1,0 +1,49 @@
+{
+  "preferences": { "bwPath": "./test/mock-bw/bw", "clearClipboardSeconds": 30, "rememberSession": false },
+  "steps": [
+    { "comment": "locked vault → unlock form" },
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "unlock" } },
+    { "expect": { "method": "ui/render", "contains": "ada@example.com" }, "comment": "description names the account" },
+
+    { "comment": "wrong password → form re-rendered with an error" },
+    { "action": "unlock", "form": { "password": "wrong password" } },
+    { "expect": { "method": "ui/render", "path": "/view/error", "equals": "Wrong master password." } },
+
+    { "comment": "right password (via env var, never argv) → vault list" },
+    { "action": "unlock", "form": { "password": "correct horse battery staple" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/title", "equals": "GitHub" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/section", "equals": "Favorites" } },
+
+    { "comment": "secret copies are concealed and expire" },
+    { "action": "copy-password", "item": "item-github" },
+    { "expect": { "method": "clipboard/copy", "path": "/concealed", "equals": true } },
+    { "expect": { "method": "ui/toast", "path": "/message", "equals": "Clears in 30 s" } },
+    { "action": "copy-totp", "item": "item-github" },
+    { "expect": { "method": "clipboard/copy", "path": "/clearAfterMs", "equals": 30000 } },
+    { "action": "copy-notes", "item": "item-wifi" },
+    { "expect": { "method": "clipboard/copy", "path": "/concealed", "equals": true } },
+
+    { "comment": "non-secret copies are plain" },
+    { "action": "copy-username", "item": "item-github" },
+    { "expect": { "method": "clipboard/copy", "path": "/text", "equals": "octocat" } },
+    { "action": "copy-url", "item": "item-bank" },
+    { "expect": { "method": "clipboard/copy", "path": "/text", "equals": "https://bank.example.com" } },
+    { "action": "open-url", "item": "item-github" },
+    { "expect": { "method": "open", "path": "/target", "equals": "https://github.com/login" } },
+
+    { "comment": "paste" },
+    { "action": "paste-password", "item": "item-bank" },
+    { "expect": { "method": "clipboard/paste", "path": "/concealed", "equals": true } },
+
+    { "comment": "sync and lock (no-view commands)" },
+    { "run": "sync" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Vault synced" } },
+    { "run": "lock" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Vault locked" } },
+    { "run": "sync" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Vault is locked" } },
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "unlock" } }
+  ]
+}

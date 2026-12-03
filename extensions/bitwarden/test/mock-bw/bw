@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// Fake Bitwarden CLI for tests. Never touches a real vault.
+// Master password: "correct horse battery staple". MOCK_BW_UNAUTH=1 → not logged in.
+const SESSION = 'MOCK-SESSION-123'
+const PASSWORD = 'correct horse battery staple'
+const args = process.argv.slice(2)
+const out = (s) => process.stdout.write(s)
+const fail = (msg, code = 1) => {
+  process.stderr.write(msg + '\n')
+  process.exit(code)
+}
+if (args.some((a) => a.includes(PASSWORD))) fail('SECURITY: master password was passed as a command-line argument', 99)
+const unlocked = process.env.BW_SESSION === SESSION
+const ITEMS = [
+  { id: 'item-github', name: 'GitHub', type: 1, favorite: true, notes: null,
+    login: { username: 'octocat', password: 'gh-secret-pw', totp: 'JBSWY3DPEHPK3PXP', uris: [{ uri: 'https://github.com/login' }] } },
+  { id: 'item-bank', name: 'Example Bank', type: 1, favorite: false, notes: null,
+    login: { username: 'ada@example.com', password: 'bank-secret-pw', totp: null, uris: [{ uri: 'bank.example.com' }] } },
+  { id: 'item-wifi', name: 'Home Wi-Fi', type: 2, favorite: false, notes: 'SSID: Home / key: wifi-secret', login: null },
+]
+const need = () => {
+  if (process.env.MOCK_BW_UNAUTH) fail('You are not logged in.')
+  if (!unlocked) fail('Vault is locked.')
+}
+const find = (id) => ITEMS.find((i) => i.id === id) || fail('Not found.')
+switch (args[0]) {
+  case '--version':
+    out('2026.11.0\n')
+    break
+  case 'status':
+    out(JSON.stringify({
+      serverUrl: null, lastSync: '2026-12-01T10:00:00.000Z', userEmail: 'ada@example.com', userId: 'u1',
+      status: process.env.MOCK_BW_UNAUTH ? 'unauthenticated' : unlocked ? 'unlocked' : 'locked',
+    }))
+    break
+  case 'unlock': {
+    if (process.env.MOCK_BW_UNAUTH) fail('You are not logged in.')
+    const i = args.indexOf('--passwordenv')
+    const pw = i >= 0 ? process.env[args[i + 1]] : undefined
+    if (pw !== PASSWORD) fail('Invalid master password.')
+    out(args.includes('--raw') ? SESSION : `Your vault is now unlocked!\nexport BW_SESSION="${SESSION}"\n`)
+    break
+  }
+  case 'list':
+    need()
+    if (args[1] !== 'items') fail('unsupported')
+    out(JSON.stringify(ITEMS))
+    break
+  case 'get': {
+    need()
+    const it = find(args[2])
+    const v = { password: it.login?.password, username: it.login?.username, totp: it.login?.totp ? '123456' : null,
+      notes: it.notes, uri: it.login?.uris?.[0]?.uri }[args[1]]
+    if (!v) fail(`No ${args[1]} available for this item.`)
+    out(v)
+    break
+  }
+  case 'lock':
+    out('Your vault is locked.\n')
+    break
+  case 'sync':
+    need()
+    out('Syncing complete.\n')
+    break
+  default:
+    fail(`mock bw: unsupported command ${args.join(' ')}`)
+}

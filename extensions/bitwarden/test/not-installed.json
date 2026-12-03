@@ -1,0 +1,10 @@
+{
+  "preferences": { "bwPath": "./test/does-not-exist/bw" },
+  "steps": [
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/title", "equals": "Bitwarden CLI not found" } },
+    { "expect": { "method": "ui/render", "contains": "brew install bitwarden-cli" } },
+    { "run": "lock" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Bitwarden CLI not found" } }
+  ]
+}

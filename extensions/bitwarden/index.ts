@@ -1,0 +1,311 @@
+// Bitwarden extension for Headlamp. Docs: README.md next to this file.
+import { BwLockedError, BwMissingError, bwOut, runBw, toMetadata, type BwStatus, type VaultItem } from './bw.ts'
+import { run, type Context, type SdkAction, type SdkListItem } from './lib/headlamp.ts'
+
+const SESSION_KEY = 'session'
+
+// In-memory state. The process is stopped after 15 minutes idle, which drops
+// the session key (unless "Remember unlock in Keychain" is on).
+let session: string | null = null
+let items: VaultItem[] | null = null
+
+const bwPath = (ctx: Context) => String(ctx.preferences.bwPath || 'bw')
+const clearMs = (ctx: Context) => Math.max(0, Number(ctx.preferences.clearClipboardSeconds ?? 30)) * 1000
+const remember = (ctx: Context) => ctx.preferences.rememberSession === true
+
+async function loadSession(ctx: Context): Promise<string | null> {
+  if (session) return session
+  if (remember(ctx)) session = await ctx.secrets.get(SESSION_KEY)
+  return session
+}
+
+async function forgetSession(ctx: Context) {
+  session = null
+  items = null
+  await ctx.secrets.delete(SESSION_KEY).catch(() => {})
+}
+
+async function status(ctx: Context): Promise<BwStatus> {
+  const out = await bwOut(bwPath(ctx), ['status'], { session: await loadSession(ctx) })
+  return JSON.parse(out) as BwStatus
+}
+
+// ---------------------------------------------------------------- views
+
+function missingView(ctx: Context, detail: string) {
+  ctx.render({
+    type: 'detail',
+    title: 'Bitwarden CLI not found',
+    markdown: [
+      '# Bitwarden CLI not found',
+      '',
+      `Headlamp couldn't run \`${bwPath(ctx)}\` (${detail}).`,
+      '',
+      'Install the official CLI with Homebrew, then log in once in Terminal:',
+      '',
+      '```',
+      'brew install bitwarden-cli',
+      'bw login',
+      '```',
+      '',
+      'If `bw` lives somewhere unusual, set its path in **Configure Bitwarden**.',
+    ].join('\n'),
+    actions: [
+      { id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) },
+      { id: 'docs', title: 'Open Bitwarden CLI Docs', shortcut: { key: 'o', modifiers: ['cmd'] }, onAction: () => ctx.open('https://bitwarden.com/help/cli/') },
+    ],
+  })
+}
+
+function loginView(ctx: Context) {
+  ctx.render({
+    type: 'detail',
+    title: 'Log in to Bitwarden',
+    markdown: [
+      '# Log in to Bitwarden first',
+      '',
+      'The Bitwarden CLI is installed but not logged in. Log in once in Terminal',
+      '(Headlamp never sees your email, password or two-step code):',
+      '',
+      '```',
+      'bw login',
+      '```',
+      '',
+      'Then come back and press Enter.',
+    ].join('\n'),
+    actions: [{ id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) }],
+  })
+}
+
+function unlockView(ctx: Context, email?: string | null, error?: string) {
+  ctx.render({
+    type: 'form',
+    id: 'unlock',
+    title: 'Unlock Vault',
+    description: email ? `Enter the master password for ${email}.` : 'Enter your master password.',
+    error,
+    fields: [{ id: 'password', type: 'password', title: 'Master password', required: true }],
+    actions: [{ id: 'unlock', title: 'Unlock', onAction: (ev) => unlock(ctx, String(ev.formValues?.password ?? ''), email) }],
+  })
+}
+
+const TYPE_SECTION: Record<number, string> = { 1: 'Logins', 2: 'Secure Notes', 3: 'Cards', 4: 'Identities', 5: 'SSH Keys' }
+const TYPE_ICON: Record<number, string> = { 1: '🔑', 2: '📝', 3: '💳', 4: '🪪', 5: '🗝️' }
+
+function host(uri: string): string {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:/i.test(uri) ? uri : `https://${uri}`).host
+  } catch {
+    return uri
+  }
+}
+
+function listView(ctx: Context, loading = false) {
+  const all = [...(items ?? [])].sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+  const rows: SdkListItem[] = all.map((it) => ({
+    id: it.id,
+    title: it.name,
+    subtitle: it.username,
+    icon: TYPE_ICON[it.type] ?? '🔑',
+    section: it.favorite ? 'Favorites' : (TYPE_SECTION[it.type] ?? 'Other'),
+    keywords: [it.username ?? '', ...it.uris.map(host)].filter(Boolean),
+    accessories: [
+      ...(it.hasTotp ? [{ tag: 'TOTP' }] : []),
+      ...(it.uris[0] ? [{ text: host(it.uris[0]) }] : []),
+    ],
+    actions: itemActions(ctx, it),
+  }))
+  ctx.render({
+    type: 'list',
+    id: 'vault',
+    title: 'Vault',
+    isLoading: loading,
+    searchBarPlaceholder: 'Search vault…',
+    items: rows,
+    emptyView: { title: loading ? 'Loading vault…' : 'No items', description: loading ? undefined : 'Your vault is empty, or try Sync Vault (⌘R).' },
+    actions: [
+      { id: 'sync', title: 'Sync Vault', shortcut: { key: 'r', modifiers: ['cmd'] }, onAction: () => sync(ctx, true) },
+      { id: 'lock', title: 'Lock Vault', style: 'destructive', shortcut: { key: 'l', modifiers: ['cmd', 'shift'] }, onAction: () => lock(ctx, true) },
+    ],
+  })
+}
+
+function itemActions(ctx: Context, it: VaultItem): SdkAction[] {
+  const acts: SdkAction[] = []
+  if (it.hasPassword) {
+    acts.push({ id: 'copy-password', title: 'Copy Password', onAction: () => copySecret(ctx, it, 'password', 'Password') })
+    acts.push({ id: 'paste-password', title: 'Paste Password', shortcut: { key: 'enter', modifiers: ['cmd'] }, onAction: () => pasteSecret(ctx, it) })
+  }
+  if (it.username) {
+    acts.push({
+      id: 'copy-username',
+      title: 'Copy Username',
+      shortcut: { key: 'c', modifiers: ['cmd', 'shift'] },
+      onAction: async () => {
+        await ctx.copy(it.username!)
+        ctx.toast('Username copied', { style: 'success' })
+        ctx.closePanel()
+      },
+    })
+  }
+  if (it.hasTotp) {
+    acts.push({ id: 'copy-totp', title: 'Copy TOTP Code', shortcut: { key: 't', modifiers: ['cmd'] }, onAction: () => copySecret(ctx, it, 'totp', 'TOTP code') })
+  }
+  if (it.uris[0]) {
+    const uri = it.uris[0]
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(uri) ? uri : `https://${uri}`
+    acts.push({
+      id: 'open-url',
+      title: 'Open URL',
+      shortcut: { key: 'o', modifiers: ['cmd'] },
+      onAction: async () => {
+        await ctx.open(url)
+        ctx.closePanel()
+      },
+    })
+    acts.push({
+      id: 'copy-url',
+      title: 'Copy URL',
+      shortcut: { key: 'l', modifiers: ['cmd'] },
+      onAction: async () => {
+        await ctx.copy(url)
+        ctx.toast('URL copied', { style: 'success' })
+        ctx.closePanel()
+      },
+    })
+  }
+  if (it.hasNotes) {
+    acts.push({ id: 'copy-notes', title: 'Copy Notes', shortcut: { key: 'n', modifiers: ['cmd', 'shift'] }, onAction: () => copySecret(ctx, it, 'notes', 'Notes') })
+  }
+  return acts
+}
+
+// ---------------------------------------------------------------- behaviour
+
+async function searchCommand(ctx: Context) {
+  // Show cached items at once; refresh state in the background.
+  if (items && session) {
+    listView(ctx)
+    return
+  }
+  listView(ctx, true)
+  void refresh(ctx)
+}
+
+async function refresh(ctx: Context) {
+  try {
+    const st = await status(ctx)
+    if (st.status === 'unauthenticated') return loginView(ctx)
+    if (st.status === 'locked') {
+      session = null
+      return unlockView(ctx, st.userEmail)
+    }
+    await loadItems(ctx)
+    listView(ctx)
+  } catch (e) {
+    handleError(ctx, e)
+  }
+}
+
+async function loadItems(ctx: Context) {
+  const out = await bwOut(bwPath(ctx), ['list', 'items'], { session })
+  // Parse, keep metadata only, and drop the raw JSON (it contains passwords).
+  items = toMetadata(JSON.parse(out))
+}
+
+async function unlock(ctx: Context, password: string, email?: string | null) {
+  if (!password) return unlockView(ctx, email, 'Enter your master password.')
+  try {
+    const r = await runBw(bwPath(ctx), ['unlock', '--passwordenv', 'HEADLAMP_BW_PASSWORD', '--raw'], {
+      env: { HEADLAMP_BW_PASSWORD: password },
+    })
+    if (r.code !== 0 || !r.stdout.trim()) {
+      const wrong = /invalid master password/i.test(r.stderr)
+      return unlockView(ctx, email, wrong ? 'Wrong master password.' : r.stderr.trim().split('\n')[0] || 'Unlock failed.')
+    }
+    session = r.stdout.trim()
+    if (remember(ctx)) await ctx.secrets.set(SESSION_KEY, session)
+    listView(ctx, true)
+    await loadItems(ctx)
+    listView(ctx)
+  } catch (e) {
+    handleError(ctx, e)
+  }
+}
+
+function handleError(ctx: Context, e: unknown) {
+  if (e instanceof BwMissingError) return missingView(ctx, e.message)
+  if (e instanceof BwLockedError) {
+    session = null
+    items = null
+    return unlockView(ctx, undefined, 'The vault is locked.')
+  }
+  ctx.log('bitwarden error:', (e as Error).message)
+  ctx.toast('Bitwarden error', { style: 'failure', message: (e as Error).message })
+}
+
+async function fetchSecret(ctx: Context, it: VaultItem, field: 'password' | 'totp' | 'notes'): Promise<string | null> {
+  try {
+    const out = await bwOut(bwPath(ctx), ['get', field, it.id], { session: await loadSession(ctx) })
+    return out.replace(/\n$/, '')
+  } catch (e) {
+    handleError(ctx, e)
+    return null
+  }
+}
+
+async function copySecret(ctx: Context, it: VaultItem, field: 'password' | 'totp' | 'notes', label: string) {
+  const value = await fetchSecret(ctx, it, field)
+  if (value == null) return
+  const ms = clearMs(ctx)
+  await ctx.copy(value, ms ? { concealed: true, clearAfterMs: ms } : { concealed: true })
+  ctx.toast(`${label} copied`, { style: 'success', message: ms ? `Clears in ${ms / 1000} s` : undefined })
+  ctx.closePanel()
+}
+
+async function pasteSecret(ctx: Context, it: VaultItem) {
+  const value = await fetchSecret(ctx, it, 'password')
+  if (value == null) return
+  const ms = clearMs(ctx)
+  await ctx.paste(value, ms ? { concealed: true, clearAfterMs: ms } : { concealed: true })
+}
+
+async function lock(ctx: Context, fromView = false) {
+  await forgetSession(ctx)
+  try {
+    await runBw(bwPath(ctx), ['lock'])
+  } catch (e) {
+    if (e instanceof BwMissingError) return ctx.toast('Bitwarden CLI not found', { style: 'failure', message: 'brew install bitwarden-cli' })
+  }
+  ctx.toast('Vault locked', { style: 'success' })
+  if (fromView) unlockView(ctx)
+}
+
+async function sync(ctx: Context, fromView = false) {
+  if (!(await loadSession(ctx))) {
+    ctx.toast('Vault is locked', { style: 'failure', message: 'Unlock it with Search Vault first' })
+    return
+  }
+  try {
+    if (fromView) listView(ctx, true)
+    await bwOut(bwPath(ctx), ['sync'], { session, timeoutMs: 60_000 })
+    await loadItems(ctx)
+    ctx.toast('Vault synced', { style: 'success', message: `${items?.length ?? 0} items` })
+    if (fromView) listView(ctx)
+  } catch (e) {
+    handleError(ctx, e)
+  }
+}
+
+run({
+  commands: {
+    search: (ctx) => searchCommand(ctx),
+    // No-view commands answer at once and finish in the background (bw can be slow).
+    lock: (ctx) => {
+      void lock(ctx)
+    },
+    sync: (ctx) => {
+      void sync(ctx)
+    },
+  },
+})

@@ -449,6 +449,12 @@ fn test(args: &[String]) -> i32 {
         if let Some(c) = step.get("comment").and_then(Value::as_str) {
             host.out(format!("# {c}"));
         }
+        // Expectations look at everything the extension sent since the last
+        // non-expect step, so several can check the same message.
+        let comment_only = step.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("comment"));
+        if step.get("expect").is_none() && !comment_only {
+            cursor = host.messages.lock().len();
+        }
         if let Some(cmd) = step.get("run").and_then(Value::as_str) {
             let r = rt.run_command(&ext_id, cmd, step.get("arguments").cloned());
             check(r, &format!("command/run {cmd}"));
@@ -489,7 +495,8 @@ fn test(args: &[String]) -> i32 {
                 path.map(|p| format!(" {p}{}", equals.map(|v| format!(" == {v}")).unwrap_or_default())).unwrap_or_default(),
                 contains.map(|c| format!(" contains {c:?}")).unwrap_or_default()
             );
-            if host.wait_for(&mut cursor, method, path, equals, contains, timeout) {
+            let mut from = cursor;
+            if host.wait_for(&mut from, method, path, equals, contains, timeout) {
                 host.out(format!("✓ expect {desc}"));
             } else {
                 host.fail(format!("step {n}: expected {desc} within {}ms", timeout.as_millis()));

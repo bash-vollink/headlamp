@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "typecheck:ext": "tsc -p extensions/tsconfig.json",
+    "ext": "cargo run --quiet --manifest-path src-tauri/Cargo.toml -- ext",
+    "ext:sync-sdk": "scripts/sync-sdk.sh",
+    "test:ext": "scripts/test-extensions.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

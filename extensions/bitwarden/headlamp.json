@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/protocol.schema.json#/$defs/Manifest",
+  "id": "bitwarden",
+  "name": "Bitwarden",
+  "version": "1.0.0",
+  "description": "Search your Bitwarden vault and copy or paste passwords, usernames, TOTP codes and URLs. Uses the official Bitwarden CLI (bw).",
+  "icon": "🔐",
+  "run": { "command": "node", "args": ["index.ts"] },
+  "commands": [
+    { "id": "search", "title": "Search Vault", "subtitle": "Passwords, TOTP, URLs", "keywords": ["password", "bitwarden", "login", "totp", "2fa", "vault"], "mode": "view" },
+    { "id": "lock", "title": "Lock Vault", "keywords": ["bitwarden", "password"], "mode": "no-view" },
+    { "id": "sync", "title": "Sync Vault", "keywords": ["bitwarden", "password", "refresh"], "mode": "no-view" }
+  ],
+  "preferences": [
+    { "id": "bwPath", "title": "Bitwarden CLI path", "type": "text", "default": "bw", "description": "Command name or full path of the bw CLI. Install it with: brew install bitwarden-cli" },
+    { "id": "clearClipboardSeconds", "title": "Clear copied secrets after (seconds)", "type": "number", "default": 30, "description": "Passwords and TOTP codes are removed from the clipboard after this long, unless you copied something else. 0 keeps them." },
+    { "id": "rememberSession", "title": "Remember unlock in Keychain", "type": "checkbox", "default": false, "description": "Store the session key in the macOS Keychain so the vault stays unlocked after Headlamp restarts. Off: the key lives only in memory and is dropped after 15 minutes idle." }
+  ],
+  "capabilities": ["clipboard", "paste", "open", "secrets"],
+  "idleTimeoutSeconds": 900
+}
