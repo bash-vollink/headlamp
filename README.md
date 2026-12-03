@@ -139,6 +139,39 @@ Passwords by default). Settings in `config.json` (restart after editing):
 Set `"hotkey": ""` to turn the hotkey off (Cmd+Shift+V is also "Paste and Match Style"
 in many apps). Leave out any key to keep its default.
 
+## Window management
+
+Search for a window command ("left half", "maximize", "next display"…) and press
+Enter: it moves the focused window of the app you were in. Commands: left / right /
+top / bottom half, the four quarters, left / center / right third, left / right two
+thirds, maximize, almost maximize (90 %), center, restore previous size, and move to
+the next / previous display (keeping the window's relative size and position). Every
+layout respects the menu bar and the Dock of the display the window is on.
+
+Needs **Accessibility** permission (the same switch as pasting); without it the
+command explains how to allow it.
+
+Global hotkeys are off by default. To add some, map command ids to shortcuts in
+`config.json` and restart:
+
+```json
+"window_hotkeys": {
+  "left-half": "Ctrl+Alt+Left",
+  "right-half": "Ctrl+Alt+Right",
+  "top-half": "Ctrl+Alt+Up",
+  "bottom-half": "Ctrl+Alt+Down",
+  "maximize": "Ctrl+Alt+Enter",
+  "center": "Ctrl+Alt+C",
+  "restore": "Ctrl+Alt+Backspace",
+  "next-display": "Ctrl+Alt+Cmd+Right",
+  "previous-display": "Ctrl+Alt+Cmd+Left"
+}
+```
+
+Ids: `left-half right-half top-half bottom-half top-left top-right bottom-left
+bottom-right left-third center-third right-third left-two-thirds right-two-thirds
+maximize almost-maximize center restore next-display previous-display`.
+
 ## Extensions
 
 Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,

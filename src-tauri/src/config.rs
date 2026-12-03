@@ -26,6 +26,9 @@ pub struct Config {
     pub extension_dev_paths: Vec<String>,
     /// Clipboard history settings.
     pub clipboard: ClipboardConfig,
+    /// Optional global hotkeys for window commands: command id → shortcut,
+    /// e.g. {"left-half": "Ctrl+Alt+Left"}. None by default.
+    pub window_hotkeys: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +88,7 @@ impl Default for Config {
             max_results: 50,
             extension_dev_paths: Vec::new(),
             clipboard: ClipboardConfig::default(),
+            window_hotkeys: Default::default(),
         }
     }
 }

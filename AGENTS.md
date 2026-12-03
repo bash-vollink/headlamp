@@ -81,6 +81,8 @@ src-tauri/
     harness.rs                `headlamp ext validate|test|install`: HarnessHost records + redacts
   src/clipboard/              clipboard history provider ("clip"): mod.rs (watcher, catalog, HistoryView),
                               capture.rs (pasteboard read/write, skip rules), store.rs (SQLite, retention, search)
+  src/windows/                window management provider ("win"): mod.rs (commands, restore, explainer view),
+                              geometry.rs (pure placement math, AX coordinates, tests), ax.rs (AXUIElement FFI)
   src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
@@ -140,6 +142,10 @@ Handler calls arrive on worker threads; the returned `NativeUi` renders, pushes,
 pops, toasts and closes the panel. Activate from `Provider::activate` and return
 `Outcome::KeepOpen`. Images can be served under the `icon://localhost/<feature>/…`
 scheme (see `clipboard_image` in `lib.rs`).
+
+Window rules: keep placement math in `windows/geometry.rs` (pure, AX space: origin
+top-left of the primary display, y down) and test new layouts there; AppKit
+screen queries must run on the main thread (`windows::screens` handles it).
 
 Clipboard rules: never log or print clipboard content (only kinds, sizes, counts);
 tests use a private `NSPasteboard::pasteboardWithUniqueName()`, never the general

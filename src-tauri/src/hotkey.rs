@@ -34,6 +34,21 @@ pub fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(|app: &AppHandle| open_feature(app, |s| s.clipboard.open(""))),
         ));
     }
+    if extras {
+        for (sc, id) in state.windows.hotkeys() {
+            bindings.push((
+                sc,
+                Arc::new(move |app: &AppHandle| {
+                    let (app, id) = (app.clone(), id.clone());
+                    // AX calls can block briefly; keep them off the hotkey thread.
+                    std::thread::spawn(move || {
+                        let w = app.state::<AppState>().windows.clone();
+                        w.run_hotkey(&app, &id);
+                    });
+                }),
+            ));
+        }
+    }
 
     let mut parsed: Vec<(Shortcut, Handler)> = Vec::new();
     for (text, h) in bindings {
@@ -71,6 +86,17 @@ pub fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Show the panel (after a feature started its view). Any thread.
+pub fn show_panel(app: &AppHandle) {
+    let t = Instant::now();
+    let at = panel::epoch_ms();
+    panel::on_main(app, move |app| {
+        if !panel::is_visible(app) {
+            panel::show(app, t, at, false);
+        }
+    });
 }
 
 /// Start a feature's view, then show the panel (or just switch if it's open).

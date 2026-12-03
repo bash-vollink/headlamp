@@ -13,6 +13,7 @@ mod platform;
 mod providers;
 mod search;
 mod tray;
+mod windows;
 
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -38,6 +39,8 @@ pub struct AppState {
     pub extensions: Arc<extensions::gui::GuiHost>,
     /// Clipboard history (watcher, store, view).
     pub clipboard: Arc<clipboard::ClipboardProvider>,
+    /// Window management (hotkeys call into it).
+    pub windows: Arc<windows::WindowsProvider>,
 }
 
 pub fn run() {
@@ -92,7 +95,12 @@ pub fn run() {
                 &app.path().app_data_dir()?,
                 ext_host.clone(),
             );
-            let registry = Registry::new(vec![apps.clone(), ext_provider, clip.clone()]);
+            let wins = windows::WindowsProvider::new(
+                ext_host.clone(),
+                config.window_hotkeys.clone().into_iter().collect(),
+            );
+            let registry =
+                Registry::new(vec![apps.clone(), ext_provider, clip.clone(), wins.clone()]);
             for p in registry.iter() {
                 p.start(&handle);
             }
@@ -107,6 +115,7 @@ pub fn run() {
                 apps,
                 extensions: ext_host,
                 clipboard: clip,
+                windows: wins,
             });
 
             panel::init(&handle)?;
