@@ -36,6 +36,132 @@ enum SessionKind {
     },
     /// Host-made detail view describing a manifest that failed to load.
     LoadError,
+    /// A built-in feature (clipboard history, AI chat...) driving the views from Rust.
+    Native(Arc<dyn NativeHandler>),
+}
+
+/// A built-in feature that shows views in the panel without a child process.
+/// Calls arrive on worker threads; use the `NativeUi` handle to update views.
+pub trait NativeHandler: Send + Sync + 'static {
+    /// The user typed in a list with `filtering: "extension"`.
+    fn query(&self, _ui: &NativeUi, _query: &str) {}
+    /// The user ran an action (Enter, shortcut or ⌘K).
+    fn action(&self, ui: &NativeUi, action: &NativeAction) -> Result<(), String>;
+    /// The user popped a view with Esc (the stack is already popped).
+    fn popped(&self, _ui: &NativeUi, _view_id: Option<&str>) {}
+    /// The session ended (Esc at the root, panel hidden, or replaced).
+    fn ended(&self) {}
+}
+
+#[derive(Debug, Clone)]
+pub struct NativeAction {
+    pub action_id: String,
+    pub item_id: Option<String>,
+    pub view_id: Option<String>,
+    pub form_values: Map<String, Value>,
+}
+
+/// Handle a native feature uses to update its session. Calls after the session
+/// ended are ignored.
+#[derive(Clone)]
+pub struct NativeUi {
+    host: Arc<GuiHost>,
+    sid: u64,
+}
+
+impl NativeUi {
+    pub fn is_open(&self) -> bool {
+        self.host.with_session(self.sid, |_| ()).is_some()
+    }
+    /// Replace the top view.
+    pub fn render(&self, view: Value) {
+        if self
+            .host
+            .with_session(self.sid, |s| {
+                match s.stack.last_mut() {
+                    Some(top) => *top = view,
+                    None => s.stack.push(view),
+                }
+                s.loading = false;
+                s.error = None;
+            })
+            .is_some()
+        {
+            self.host.emit_session();
+        }
+    }
+    pub fn push(&self, view: Value) {
+        if self
+            .host
+            .with_session(self.sid, |s| {
+                s.stack.push(view);
+                s.nav += 1;
+                s.loading = false;
+            })
+            .is_some()
+        {
+            self.host.emit_session();
+        }
+    }
+    pub fn pop(&self) {
+        if self
+            .host
+            .with_session(self.sid, |s| {
+                if s.stack.len() > 1 {
+                    s.stack.pop();
+                    s.nav += 1;
+                }
+            })
+            .is_some()
+        {
+            self.host.emit_session();
+        }
+    }
+    pub fn set_loading(&self, loading: bool) {
+        if self
+            .host
+            .with_session(self.sid, |s| s.loading = loading)
+            .is_some()
+        {
+            self.host.emit_session();
+        }
+    }
+    /// Depth of the view stack (0 when the session is gone).
+    pub fn depth(&self) -> usize {
+        self.host
+            .with_session(self.sid, |s| s.stack.len())
+            .unwrap_or(0)
+    }
+    pub fn toast(&self, style: &str, title: impl Into<String>, message: Option<String>) {
+        let source = self
+            .host
+            .with_session(self.sid, |s| s.ext_name.clone())
+            .unwrap_or_default();
+        self.host.toast(style, title, message, &source);
+    }
+    pub fn close_panel(&self) {
+        panel::hide(&self.host.app);
+    }
+    /// End this session and go back to the main search.
+    pub fn end(&self) {
+        let ended = {
+            let mut g = self.host.session.lock();
+            if g.as_ref().is_some_and(|s| s.id == self.sid) {
+                g.take()
+            } else {
+                None
+            }
+        };
+        if let Some(s) = ended {
+            if let SessionKind::Native(h) = s.kind {
+                h.ended();
+            }
+            self.host.emit_session();
+        }
+    }
+    pub fn app(&self) -> &AppHandle {
+        &self.host.app
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -204,7 +330,13 @@ impl GuiHost {
         let _ = self.app.emit_to(panel::LABEL, "ext:session", payload);
     }
 
-    fn toast(&self, style: &str, title: impl Into<String>, message: Option<String>, source: &str) {
+    pub fn toast(
+        &self,
+        style: &str,
+        title: impl Into<String>,
+        message: Option<String>,
+        source: &str,
+    ) {
         let _ = self.app.emit_to(
             panel::LABEL,
             "ext:toast",
@@ -229,11 +361,34 @@ impl GuiHost {
         title: &str,
         kind: SessionKind,
     ) -> u64 {
+        self.new_session_raw(ext.id(), &ext.manifest.name, command_id, title, kind)
+    }
+
+    /// Replace the current session (telling a native one it ended).
+    fn set_session(&self, new: Option<Session>) {
+        let old = std::mem::replace(&mut *self.session.lock(), new);
+        if let Some(Session {
+            kind: SessionKind::Native(h),
+            ..
+        }) = old
+        {
+            h.ended();
+        }
+    }
+
+    fn new_session_raw(
+        &self,
+        ext_id: &str,
+        ext_name: &str,
+        command_id: &str,
+        title: &str,
+        kind: SessionKind,
+    ) -> u64 {
         let id = self.next_session.fetch_add(1, Ordering::SeqCst);
-        *self.session.lock() = Some(Session {
+        self.set_session(Some(Session {
             id,
-            ext_id: ext.id().to_owned(),
-            ext_name: ext.manifest.name.clone(),
+            ext_id: ext_id.to_owned(),
+            ext_name: ext_name.to_owned(),
             command_id: command_id.to_owned(),
             command_title: title.to_owned(),
             kind,
@@ -241,8 +396,35 @@ impl GuiHost {
             nav: id * 1000,
             loading: true,
             error: None,
-        });
+        }));
         id
+    }
+
+    /// Open a built-in feature's view in the panel. `source` names the feature
+    /// (shown in the footer); `first_view` is shown immediately.
+    pub fn start_native(
+        self: &Arc<Self>,
+        source: &str,
+        title: &str,
+        handler: Arc<dyn NativeHandler>,
+        first_view: Value,
+    ) -> NativeUi {
+        let sid = self.new_session_raw(
+            &format!("builtin:{source}"),
+            source,
+            "",
+            title,
+            SessionKind::Native(handler),
+        );
+        self.with_session(sid, |s| {
+            s.stack.push(first_view);
+            s.loading = false;
+        });
+        self.emit_session();
+        NativeUi {
+            host: self.clone(),
+            sid,
+        }
     }
 
     /// Main-search activation of `<ext>/<command>` (or a load error item).
@@ -268,7 +450,7 @@ impl GuiHost {
             return Ok(());
         }
         if command.mode == CommandMode::NoView {
-            *self.session.lock() = None;
+            self.set_session(None);
             self.emit_session();
             self.toast(
                 "loading",
@@ -340,7 +522,7 @@ impl GuiHost {
                 .join("\n"),
             e.dir.display()
         );
-        *self.session.lock() = Some(Session {
+        self.set_session(Some(Session {
             id,
             ext_id: String::new(),
             ext_name: "Headlamp".into(),
@@ -351,7 +533,7 @@ impl GuiHost {
             nav: id * 1000,
             loading: false,
             error: None,
-        });
+        }));
         self.emit_session();
         Ok(())
     }
@@ -835,6 +1017,18 @@ fn gui(app: &AppHandle) -> Arc<GuiHost> {
 #[tauri::command]
 pub fn ext_query(app: AppHandle, session_id: u64, query: String) {
     let g = gui(&app);
+    let native = g.with_session(session_id, |s| match &s.kind {
+        SessionKind::Native(h) => Some(h.clone()),
+        _ => None,
+    });
+    if let Some(Some(h)) = native {
+        let ui = NativeUi {
+            host: g.clone(),
+            sid: session_id,
+        };
+        std::thread::spawn(move || h.query(&ui, &query));
+        return;
+    }
     let target = g.with_session(session_id, |s| {
         let top = s.stack.last()?;
         (top.get("filtering").and_then(Value::as_str) == Some("extension"))
@@ -868,6 +1062,21 @@ pub async fn ext_action(
     }) else {
         return Err("this view is no longer open".into());
     };
+    if let SessionKind::Native(h) = kind {
+        let ui = NativeUi {
+            host: g.clone(),
+            sid: session_id,
+        };
+        let a = NativeAction {
+            action_id,
+            item_id,
+            view_id: view_id.and_then(|v| v.as_str().map(str::to_owned)),
+            form_values: form_values.unwrap_or_default(),
+        };
+        return tauri::async_runtime::spawn_blocking(move || h.action(&ui, &a))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     if let SessionKind::Configure { then_run } = kind {
         let ext = g.runtime().extension(&ext_id).ok_or("extension unloaded")?;
         g.save_preferences(&ext, &form_values.unwrap_or_default())?;
@@ -875,7 +1084,7 @@ pub async fn ext_action(
         match then_run {
             Some(cmd) => g.activate(&format!("{ext_id}/{cmd}"))?,
             None => {
-                *g.session.lock() = None;
+                g.set_session(None);
                 g.emit_session();
             }
         }
@@ -907,11 +1116,31 @@ pub fn ext_pop(app: AppHandle, session_id: u64) -> bool {
         if s.stack.len() > 1 && s.error.is_none() {
             let v = s.stack.pop();
             s.nav += 1;
-            Some((s.ext_id.clone(), v.and_then(|v| v.get("id").cloned())))
+            let native = match &s.kind {
+                SessionKind::Native(h) => Some(h.clone()),
+                _ => None,
+            };
+            Some((
+                s.ext_id.clone(),
+                v.and_then(|v| v.get("id").cloned()),
+                native,
+            ))
         } else {
             None
         }
     });
+    if let Some(Some((_, view_id, Some(h)))) = popped {
+        g.emit_session();
+        let ui = NativeUi {
+            host: g.clone(),
+            sid: session_id,
+        };
+        std::thread::spawn(move || {
+            h.popped(&ui, view_id.as_ref().and_then(Value::as_str));
+        });
+        return false;
+    }
+    let popped = popped.map(|o| o.map(|(e, v, _)| (e, v)));
     match popped {
         Some(Some((ext, view_id))) => {
             let mut p = json!({});
@@ -933,7 +1162,9 @@ pub fn ext_pop(app: AppHandle, session_id: u64) -> bool {
 #[tauri::command]
 pub fn ext_end(app: AppHandle) {
     let g = gui(&app);
-    if g.session.lock().take().is_some() {
+    let had = g.session.lock().is_some();
+    if had {
+        g.set_session(None);
         g.emit_session();
     }
 }

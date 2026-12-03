@@ -229,6 +229,8 @@ Esc pops; Esc on the root view goes back to the main search.
 | `section` | Items with the same `section` are grouped under that heading, in order of first appearance. |
 | `accessories[]` | Right-aligned: `text`, `tag` (a pill), `icon`, `tooltip`. |
 | `emptyView` | Shown when there are no items, or none match. |
+| `isShowingDetail` | Show a preview pane beside the list with the selected item's `detail`. |
+| `detail` (item) | `{ "markdown": "…", "metadata": [{ "label": "…", "value": "…" }] }`, shown in the preview pane. |
 | `actions[]` (view level) | Shown after the item's actions in ⌘K, and used when the list is empty. |
 
 #### Detail view

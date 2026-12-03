@@ -37,7 +37,14 @@ export interface ListItem {
   keywords?: string[]
   accessories?: Accessory[]
   section?: string
+  /** Preview shown beside the list when the view has isShowingDetail. */
+  detail?: ItemDetail
   actions?: Action[]
+}
+
+export interface ItemDetail {
+  markdown?: string
+  metadata?: MetadataEntry[]
 }
 
 export interface EmptyView {
@@ -55,6 +62,8 @@ export interface ListView {
   /** host (default): Headlamp filters items. extension: you get query/changed and re-render. */
   filtering?: 'host' | 'extension'
   searchText?: string
+  /** Show the selected item's detail in a pane beside the list. */
+  isShowingDetail?: boolean
   items: ListItem[]
   emptyView?: EmptyView
   actions?: Action[]

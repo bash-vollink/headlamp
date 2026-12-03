@@ -85,7 +85,8 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
     if (el && !el.contains(document.activeElement)) el.focus()
   }, [view?.type])
 
-  const title = `${session.extensionName} › ${view?.title ?? session.commandTitle}`
+  const viewTitle = view?.title ?? session.commandTitle
+  const title = viewTitle === session.extensionName ? viewTitle : `${session.extensionName} › ${viewTitle}`
   const loading = busy || session.loading || !!view?.isLoading
 
   let body: React.ReactNode
@@ -224,6 +225,7 @@ function ListBody(props: {
           if (!hostFilter) void ipc.extQuery(session.sessionId, e.target.value)
         }}
       />
+      <div className={view.isShowingDetail ? 'split' : 'split-off'}>
       <div className="list" ref={listRef} role="listbox">
         {visible.map((it, i) => {
           const header = headers[i]
@@ -259,7 +261,30 @@ function ListBody(props: {
           </div>
         )}
       </div>
+      {view.isShowingDetail && <ItemPreview item={current} />}
+      </div>
     </>
+  )
+}
+
+function ItemPreview({ item }: { item: ListItem | undefined }) {
+  const md = item?.detail?.markdown ?? ''
+  const html = useMemo(() => renderMarkdown(md), [md])
+  if (!item?.detail) return <div className="preview preview-empty" />
+  return (
+    <div className="preview">
+      {md && <div className="markdown" onClick={(e) => (e.target as HTMLElement).closest('a') && e.preventDefault()} dangerouslySetInnerHTML={{ __html: html }} />}
+      {item.detail.metadata && item.detail.metadata.length > 0 && (
+        <dl className="metadata">
+          {item.detail.metadata.map((m, i) => (
+            <div key={i}>
+              <dt>{m.label}</dt>
+              <dd>{m.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
   )
 }
 

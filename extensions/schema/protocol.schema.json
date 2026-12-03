@@ -180,6 +180,7 @@
         "keywords": { "type": "array", "items": { "type": "string" }, "description": "Extra text matched by host filtering." },
         "accessories": { "type": "array", "items": { "$ref": "#/$defs/Accessory" } },
         "section": { "type": "string", "description": "Items with the same section are grouped under this heading, in order of first appearance." },
+        "detail": { "$ref": "#/$defs/ItemDetail", "description": "Preview shown beside the list when the view has isShowingDetail: true." },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
       }
     },
@@ -204,9 +205,18 @@
           "description": "host: Headlamp fuzzy-filters items by title, subtitle and keywords as the user types. extension: Headlamp sends query/changed and you render new items."
         },
         "searchText": { "type": "string", "description": "Set the search bar text (only applied when the view is first shown)." },
+        "isShowingDetail": { "type": "boolean", "default": false, "description": "Show the selected item's detail (markdown and metadata) in a pane beside the list." },
         "items": { "type": "array", "items": { "$ref": "#/$defs/ListItem" } },
         "emptyView": { "$ref": "#/$defs/EmptyView" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions available when the list is empty or as extra actions in the menu." }
+      }
+    },
+    "ItemDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "markdown": { "type": "string", "description": "CommonMark. Raw HTML is shown as text." },
+        "metadata": { "type": "array", "items": { "$ref": "#/$defs/MetadataEntry" } }
       }
     },
     "MetadataEntry": {
