@@ -24,6 +24,50 @@ pub struct Config {
     /// Extra extension folders loaded in place and reloaded when their files
     /// change (for developing extensions). `~` expands.
     pub extension_dev_paths: Vec<String>,
+    /// Clipboard history settings.
+    pub clipboard: ClipboardConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipboardConfig {
+    /// Record clipboard history at all.
+    pub enabled: bool,
+    /// Hotkey that opens Clipboard History directly. Empty string: none.
+    pub hotkey: String,
+    /// Unpinned entries older than this are deleted.
+    pub retention_days: u32,
+    /// At most this many unpinned entries are kept.
+    pub max_entries: u32,
+    /// Apps whose copies are never recorded: bundle ids or app names.
+    pub ignored_apps: Vec<String>,
+    /// How often the pasteboard change counter is checked.
+    pub poll_interval_ms: u64,
+    /// Images larger than this (raw bytes) are skipped.
+    pub max_image_mb: u32,
+}
+
+impl Default for ClipboardConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hotkey: "Cmd+Shift+V".into(),
+            retention_days: 30,
+            max_entries: 1000,
+            ignored_apps: vec![
+                "com.bitwarden.desktop".into(),
+                "Bitwarden".into(),
+                "com.1password.1password".into(),
+                "com.agilebits.onepassword7".into(),
+                "1Password".into(),
+                "com.apple.keychainaccess".into(),
+                "Keychain Access".into(),
+                "com.apple.Passwords".into(),
+            ],
+            poll_interval_ms: 300,
+            max_image_mb: 25,
+        }
+    }
 }
 
 impl Default for Config {
@@ -40,6 +84,7 @@ impl Default for Config {
             rescan_interval_secs: 600,
             max_results: 50,
             extension_dev_paths: Vec::new(),
+            clipboard: ClipboardConfig::default(),
         }
     }
 }

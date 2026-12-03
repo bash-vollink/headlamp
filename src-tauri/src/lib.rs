@@ -1,6 +1,7 @@
 //! Headlamp: a fast, extensible macOS launcher. See AGENTS.md for the map.
 
 mod bench;
+mod clipboard;
 mod commands;
 mod config;
 pub mod extensions;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub apps: Arc<AppsProvider>,
     /// Extension host: sessions, views, preferences (see extensions/gui.rs).
     pub extensions: Arc<extensions::gui::GuiHost>,
+    /// Clipboard history (watcher, store, view).
+    pub clipboard: Arc<clipboard::ClipboardProvider>,
 }
 
 pub fn run() {
@@ -49,6 +52,9 @@ pub fn run() {
         .register_uri_scheme_protocol("icon", |ctx, req| {
             if req.uri().path().starts_with("/ext/") {
                 return extensions_icon(ctx.app_handle(), req.uri().path());
+            }
+            if req.uri().path().starts_with("/clip/") {
+                return clipboard_image(ctx.app_handle(), req.uri().path());
             }
             providers::apps::handle_icon_request(&req)
         })
@@ -81,7 +87,12 @@ pub fn run() {
             );
             providers::apps::start_background(&apps);
             let (ext_host, ext_provider) = extensions::init(&handle, config.expanded_dev_paths());
-            let registry = Registry::new(vec![apps.clone(), ext_provider]);
+            let clip = clipboard::ClipboardProvider::new(
+                config.clipboard.clone(),
+                &app.path().app_data_dir()?,
+                ext_host.clone(),
+            );
+            let registry = Registry::new(vec![apps.clone(), ext_provider, clip.clone()]);
             for p in registry.iter() {
                 p.start(&handle);
             }
@@ -95,6 +106,7 @@ pub fn run() {
                 metrics: Metrics::default(),
                 apps,
                 extensions: ext_host,
+                clipboard: clip,
             });
 
             panel::init(&handle)?;
@@ -129,6 +141,29 @@ fn extensions_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, mime)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(bytes)
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .unwrap(),
+    }
+}
+
+/// `icon://localhost/clip/<entry id>/<thumb|full>`: clipboard history images.
+fn clipboard_image(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{Response, StatusCode, header};
+    let found = path.strip_prefix("/clip/").and_then(|rest| {
+        let (id, which) = rest.split_once('/')?;
+        app.try_state::<AppState>()?
+            .clipboard
+            .image(id.parse().ok()?, which == "thumb")
+    });
+    match found {
+        Some(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::CACHE_CONTROL, "no-store")
             .body(bytes)
             .unwrap(),
         None => Response::builder()

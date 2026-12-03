@@ -79,6 +79,8 @@ src-tauri/
     gui.rs                    GuiHost: sessions/view stacks → `ext:session` events, prefs, storage, ext_* commands
     provider.rs               ExtensionsProvider: extension commands in the main search
     harness.rs                `headlamp ext validate|test|install`: HarnessHost records + redacts
+  src/clipboard/              clipboard history provider ("clip"): mod.rs (watcher, catalog, HistoryView),
+                              capture.rs (pasteboard read/write, skip rules), store.rs (SQLite, retention, search)
   src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
@@ -125,6 +127,23 @@ Planned providers that need UI beyond a list (AI chat, clipboard preview) should
 add a view switch in `App.tsx` and an `Outcome` variant, rather than putting
 their logic in the UI. External extensions are child processes speaking JSON-RPC
 over stdio, all wrapped by the `ext` provider (`src/extensions/`).
+
+## Built-in features with views (native sessions)
+
+Built-in features (clipboard history, window management, AI chat) reuse the
+extension view stack instead of adding UI code: implement
+`extensions::gui::NativeHandler` (`query`, `action`, `popped`, `ended`) and call
+`GuiHost::start_native(source, title, handler, first_view)`. Views are the same
+JSON as `ui/render` (list/detail/form, actions, shortcuts, ⌘K), so keep them valid
+against `protocol.schema.json` (`clipboard::tests` validates its list items).
+Handler calls arrive on worker threads; the returned `NativeUi` renders, pushes,
+pops, toasts and closes the panel. Activate from `Provider::activate` and return
+`Outcome::KeepOpen`. Images can be served under the `icon://localhost/<feature>/…`
+scheme (see `clipboard_image` in `lib.rs`).
+
+Clipboard rules: never log or print clipboard content (only kinds, sizes, counts);
+tests use a private `NSPasteboard::pasteboardWithUniqueName()`, never the general
+pasteboard.
 
 ## Changing the extension protocol
 

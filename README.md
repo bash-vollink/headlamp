@@ -97,6 +97,48 @@ first run:
 Other files: launch history at `.../dev.headlamp.launcher/frecency.json`;
 icon cache at `~/Library/Caches/dev.headlamp.launcher/icons/` (safe to delete).
 
+## Clipboard history
+
+Headlamp records what you copy (text, rich text, links, files and images, with the
+app it came from) and keeps it in `~/Library/Application Support/dev.headlamp.launcher/clipboard.sqlite`
+(readable only by you). Open it with **Cmd+Shift+V** or the "Clipboard History"
+command:
+
+| Key | Action |
+| --- | --- |
+| type | Search (all words must match; the source app's name counts) |
+| Enter | Paste into the app you were in |
+| ⌘C | Copy to the clipboard and close |
+| ⌘⇧V | Paste as plain text (rich text and files) |
+| ⌘P | Pin / unpin (pinned items are never deleted by retention) |
+| ⌃⌫ | Delete the entry |
+| ⌘⇧P | Pause / resume recording (also in the menu bar and as a command) |
+| ⌘⇧⌫ | Clear history (keeps pinned items) |
+| ⌘K | All actions |
+
+Pasting needs **Accessibility** permission (System Settings → Privacy & Security →
+Accessibility → Headlamp); Headlamp explains and offers "Copy Instead" until it's granted.
+
+Never recorded: copies marked concealed or transient by the app (password managers,
+Headlamp's own Bitwarden extension; see nspasteboard.org) and copies made while one of
+`clipboard.ignored_apps` is frontmost (Bitwarden, 1Password, Keychain Access and
+Passwords by default). Settings in `config.json` (restart after editing):
+
+```json
+"clipboard": {
+  "enabled": true,
+  "hotkey": "Cmd+Shift+V",
+  "retention_days": 30,
+  "max_entries": 1000,
+  "ignored_apps": ["com.bitwarden.desktop", "1Password", "com.apple.keychainaccess"],
+  "poll_interval_ms": 300,
+  "max_image_mb": 25
+}
+```
+
+Set `"hotkey": ""` to turn the hotkey off (Cmd+Shift+V is also "Paste and Match Style"
+in many apps). Leave out any key to keep its default.
+
 ## Extensions
 
 Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,

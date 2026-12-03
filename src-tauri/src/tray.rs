@@ -1,6 +1,7 @@
 //! Menu bar icon. The app has no Dock icon (Accessory policy), so this is the
 //! only visible handle besides the hotkey.
 
+use std::sync::OnceLock;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -9,6 +10,23 @@ use tauri::{AppHandle, Manager};
 use crate::{AppState, panel};
 
 const ICON: &[u8] = include_bytes!("../icons/tray/tray-template@2x.png");
+
+static CLIP_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
+
+fn clip_label(paused: bool) -> &'static str {
+    if paused {
+        "Resume Clipboard History"
+    } else {
+        "Pause Clipboard History"
+    }
+}
+
+/// Keep the tray item's label in sync when pausing from a command.
+pub fn set_clipboard_paused(_app: &AppHandle, paused: bool) {
+    if let Some(item) = CLIP_ITEM.get() {
+        let _ = item.set_text(clip_label(paused));
+    }
+}
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let hotkey = app.state::<AppState>().config.hotkey.clone();
@@ -20,10 +38,22 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let rescan = MenuItem::with_id(app, "rescan", "Rescan Applications", true, None::<&str>)?;
+    let state = app.state::<AppState>();
+    let clip = MenuItem::with_id(
+        app,
+        "clip-pause",
+        clip_label(state.clipboard.is_paused()),
+        state.config.clipboard.enabled,
+        None::<&str>,
+    )?;
+    let _ = CLIP_ITEM.set(clip.clone());
     let config = MenuItem::with_id(app, "config", "Open Config Folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Headlamp", true, Some("CmdOrCtrl+Q"))?;
     let sep = || PredefinedMenuItem::separator(app);
-    let menu = Menu::with_items(app, &[&open, &sep()?, &rescan, &config, &sep()?, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &sep()?, &clip, &rescan, &config, &sep()?, &quit],
+    )?;
 
     TrayIconBuilder::with_id("main")
         .icon_templated(Image::from_bytes(ICON)?)
@@ -35,6 +65,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let t = std::time::Instant::now();
                 let at = panel::epoch_ms();
                 panel::on_main(app, move |app| panel::show(app, t, at, false));
+            }
+            "clip-pause" => {
+                let clip = app.state::<AppState>().clipboard.clone();
+                clip.set_paused(app, !clip.is_paused());
             }
             "rescan" => {
                 let apps = app.state::<AppState>().apps.clone();
