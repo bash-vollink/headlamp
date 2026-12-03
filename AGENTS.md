@@ -78,6 +78,11 @@ add a view switch in `App.tsx` and an `Outcome` variant, rather than putting
 their logic in the UI. External extensions are expected to be child processes
 speaking JSON over stdio, wrapped by a single `extensions` provider.
 
+The AI chat provider must work with **any OpenAI-compatible API**, not one
+vendor (Nano-GPT is only one option). Configure it with a base URL, API key and
+model name, and talk to the standard `/v1/chat/completions` endpoint with
+streaming. Don't hard-code vendor-specific endpoints or fields.
+
 ## Conventions and gotchas
 
 - **Main thread:** every NSPanel/AppKit call must run on the main thread. Use
