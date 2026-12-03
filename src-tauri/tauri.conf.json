@@ -29,10 +29,13 @@
         "center": true,
         "focus": false,
         "windowEffects": {
-          "effects": ["hudWindow"],
+          "effects": [
+            "hudWindow"
+          ],
           "state": "active",
           "radius": 14
-        }
+        },
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {
@@ -41,7 +44,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
+    "targets": [
+      "app"
+    ],
     "category": "Productivity",
     "icon": [
       "icons/32x32.png",

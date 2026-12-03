@@ -4,7 +4,9 @@
 //! Metric names in use:
 //! - `show_native_ms`    hotkey handler → NSPanel ordered front (Rust)
 //! - `hotkey_to_paint_ms` hotkey handler → first frame painted with panel visible (UI)
+//! - `hotkey_to_js_ms`   hotkey handler → `panel:shown` handler running in the UI
 //! - `search_core_us`    time inside `SearchEngine::search` (Rust, microseconds)
+//! - `search_ipc_ms`     UI-side round trip of the `search` command (UI)
 //! - `key_to_results_ms` input event → updated results painted (UI)
 
 use parking_lot::Mutex;
