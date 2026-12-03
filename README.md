@@ -46,6 +46,15 @@ to start it at login.
 | `HEADLAMP_SIGN_IDENTITY=<sha1>` | Pick the identity when you have several |
 | `HEADLAMP_NOTARY_PROFILE=<name>` | Use another `notarytool store-credentials` profile |
 
+One-time setup of the notary profile (stored in your login Keychain):
+
+```bash
+xcrun notarytool store-credentials bv-notary --apple-id <Apple ID> --team-id <Team ID>
+```
+
+It prompts for an app-specific password (account.apple.com → App-Specific Passwords).
+An App Store Connect API key works too: `--key AuthKey_X.p8 --key-id X --issuer <id>`.
+
 On rejection the script prints the submission id and the notarization log.
 Because the signature is stable, macOS should keep Keychain and Accessibility grants
 across rebuilds (after you grant them once for the signed app).

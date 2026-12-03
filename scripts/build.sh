@@ -83,6 +83,12 @@ if [[ $NOTARIZE -eq 1 ]]; then
   OUT=$WORK/notary.json
   if ! xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait --output-format json >"$OUT" 2>"$WORK/notary.err"; then
     cat "$WORK/notary.err" >&2
+    if grep -qiE 'keychain.*(item|profile)|profile.*(not found|no )' "$WORK/notary.err"; then
+      die "notarytool keychain profile '$PROFILE' not found. Create it once with:
+  xcrun notarytool store-credentials $PROFILE --apple-id <Apple ID> --team-id <Team ID>
+(or --key/--key-id/--issuer for an App Store Connect API key), or set
+HEADLAMP_NOTARY_PROFILE to an existing profile. Skip with --no-notarize."
+    fi
   fi
   SUB_ID=$(plutil -extract id raw -o - "$OUT" 2>/dev/null || true)
   STATUS=$(plutil -extract status raw -o - "$OUT" 2>/dev/null || true)

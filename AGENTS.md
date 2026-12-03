@@ -21,8 +21,9 @@ npm run lint                # oxlint for the UI
 
 **Whenever there are new user-testable changes, run `scripts/build.sh --install`**
 so the user can test the signed, notarized build from /Applications. It needs the
-Developer ID identity and the `bv-notary` notarytool profile in the
-user's keychain; never print or copy those credentials. Check the install with
+Developer ID identity and the `bv-notary` notarytool profile (override with
+`HEADLAMP_NOTARY_PROFILE`; created by the user with `xcrun notarytool
+store-credentials bv-notary …`) in the user's keychain; never print or copy those credentials. Check the install with
 `pgrep -fl Headlamp`, `codesign --verify --deep --strict` and `spctl -a -vv`, not
 with synthetic keypresses. The app quits cleanly on SIGTERM (stops extensions).
 Entitlements live in `src-tauri/Entitlements.plist` (currently none needed).
