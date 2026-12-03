@@ -3,10 +3,12 @@
 mod bench;
 mod commands;
 mod config;
+pub mod extensions;
 mod frecency;
 mod hotkey;
 mod metrics;
 mod panel;
+mod platform;
 mod providers;
 mod search;
 mod tray;
@@ -31,6 +33,8 @@ pub struct AppState {
     pub metrics: Metrics,
     /// Concrete handle for provider-specific actions (tray "Rescan").
     pub apps: Arc<AppsProvider>,
+    /// Extension host: sessions, views, preferences (see extensions/gui.rs).
+    pub extensions: Arc<extensions::gui::GuiHost>,
 }
 
 pub fn run() {
@@ -42,7 +46,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_nspanel::init())
-        .register_uri_scheme_protocol("icon", |_ctx, req| {
+        .register_uri_scheme_protocol("icon", |ctx, req| {
+            if req.uri().path().starts_with("/ext/") {
+                return extensions_icon(ctx.app_handle(), req.uri().path());
+            }
             providers::apps::handle_icon_request(&req)
         })
         .invoke_handler(tauri::generate_handler![
@@ -51,6 +58,12 @@ pub fn run() {
             commands::hide,
             commands::report_metric,
             commands::metrics_summary,
+            extensions::gui::ext_query,
+            extensions::gui::ext_action,
+            extensions::gui::ext_pop,
+            extensions::gui::ext_end,
+            extensions::gui::ext_retry,
+            extensions::gui::ext_open_log,
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -62,7 +75,9 @@ pub fn run() {
                 Duration::from_secs(config.rescan_interval_secs.max(30)),
             );
             providers::apps::start_background(&apps);
-            let registry = Registry::new(vec![apps.clone()]);
+            let (ext_host, ext_provider) =
+                extensions::init(&handle, config.expanded_dev_paths());
+            let registry = Registry::new(vec![apps.clone(), ext_provider]);
             for p in registry.iter() {
                 p.start(&handle);
             }
@@ -75,6 +90,7 @@ pub fn run() {
                 frecency: Mutex::new(frecency),
                 metrics: Metrics::default(),
                 apps,
+                extensions: ext_host,
             });
 
             panel::init(&handle)?;
@@ -83,6 +99,32 @@ pub fn run() {
             bench::maybe_start(&handle);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Headlamp");
+        .build(tauri::generate_context!())
+        .expect("error while building Headlamp")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.extensions.runtime().stop_all();
+                }
+            }
+        });
+}
+
+/// `icon://localhost/ext/<extension id>/<percent-encoded relative path>`
+fn extensions_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{Response, StatusCode, header};
+    let found = path.strip_prefix("/ext/").and_then(|rest| {
+        let (id, rel) = rest.split_once('/')?;
+        let rel = percent_encoding::percent_decode_str(rel).decode_utf8_lossy().into_owned();
+        app.try_state::<AppState>()?.extensions.icon_bytes(id, &rel)
+    });
+    match found {
+        Some((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(bytes)
+            .unwrap(),
+        None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap(),
+    }
 }

@@ -21,6 +21,9 @@ pub struct Config {
     pub rescan_interval_secs: u64,
     /// Maximum number of results sent to the UI.
     pub max_results: usize,
+    /// Extra extension folders loaded in place and reloaded when their files
+    /// change (for developing extensions). `~` expands.
+    pub extension_dev_paths: Vec<String>,
 }
 
 impl Default for Config {
@@ -36,6 +39,7 @@ impl Default for Config {
             ],
             rescan_interval_secs: 600,
             max_results: 50,
+            extension_dev_paths: Vec::new(),
         }
     }
 }
@@ -65,6 +69,10 @@ impl Config {
                 cfg
             }
         }
+    }
+
+    pub fn expanded_dev_paths(&self) -> Vec<PathBuf> {
+        self.extension_dev_paths.iter().map(|d| expand_tilde(d)).collect()
     }
 
     pub fn expanded_app_dirs(&self) -> Vec<PathBuf> {

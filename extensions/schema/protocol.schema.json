@@ -1,0 +1,441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://headlamp.dev/schema/protocol.schema.json",
+  "title": "Headlamp extension manifest and protocol",
+  "description": "Single source of truth for Headlamp extensions. `$defs/Manifest` describes headlamp.json. `x-methods` lists every JSON-RPC 2.0 method (newline-delimited JSON over stdin/stdout) with its direction, kind and the $defs entries for params and result. The host validates every message an extension sends against this file.",
+  "x-protocolVersion": 1,
+  "x-methods": {
+    "initialize":     { "direction": "host->extension", "kind": "request",      "params": "InitializeParams",   "result": "InitializeResult" },
+    "command/run":    { "direction": "host->extension", "kind": "request",      "params": "CommandRunParams",   "result": "EmptyResult" },
+    "action/run":     { "direction": "host->extension", "kind": "request",      "params": "ActionRunParams",    "result": "EmptyResult" },
+    "query/changed":  { "direction": "host->extension", "kind": "notification", "params": "QueryChangedParams" },
+    "view/popped":    { "direction": "host->extension", "kind": "notification", "params": "ViewPoppedParams" },
+    "cancel":         { "direction": "host->extension", "kind": "notification", "params": "CancelParams" },
+    "shutdown":       { "direction": "host->extension", "kind": "notification", "params": "EmptyParams" },
+
+    "ui/render":       { "direction": "extension->host", "kind": "notification", "params": "UiRenderParams" },
+    "ui/push":         { "direction": "extension->host", "kind": "notification", "params": "UiRenderParams" },
+    "ui/pop":          { "direction": "extension->host", "kind": "notification", "params": "EmptyParams" },
+    "ui/toast":        { "direction": "extension->host", "kind": "notification", "params": "ToastParams" },
+    "panel/close":     { "direction": "extension->host", "kind": "notification", "params": "EmptyParams" },
+    "clipboard/copy":  { "direction": "extension->host", "kind": "request", "params": "ClipboardCopyParams",  "result": "EmptyResult", "capability": "clipboard" },
+    "clipboard/paste": { "direction": "extension->host", "kind": "request", "params": "ClipboardCopyParams",  "result": "EmptyResult", "capability": "paste" },
+    "open":            { "direction": "extension->host", "kind": "request", "params": "OpenParams",           "result": "EmptyResult", "capability": "open" },
+    "storage/get":     { "direction": "extension->host", "kind": "request", "params": "KeyParams",            "result": "StorageGetResult", "capability": "storage" },
+    "storage/set":     { "direction": "extension->host", "kind": "request", "params": "StorageSetParams",     "result": "EmptyResult", "capability": "storage" },
+    "storage/delete":  { "direction": "extension->host", "kind": "request", "params": "KeyParams",            "result": "EmptyResult", "capability": "storage" },
+    "secrets/get":     { "direction": "extension->host", "kind": "request", "params": "KeyParams",            "result": "SecretGetResult", "capability": "secrets" },
+    "secrets/set":     { "direction": "extension->host", "kind": "request", "params": "SecretSetParams",      "result": "EmptyResult", "capability": "secrets" },
+    "secrets/delete":  { "direction": "extension->host", "kind": "request", "params": "KeyParams",            "result": "EmptyResult", "capability": "secrets" }
+  },
+  "x-errorCodes": {
+    "-32700": "Parse error: the line was not valid JSON",
+    "-32600": "Invalid request: not a JSON-RPC 2.0 object",
+    "-32601": "Method not found",
+    "-32602": "Invalid params: params failed schema validation",
+    "-32603": "Internal error",
+    "-32000": "Capability not declared in the manifest",
+    "-32001": "Timed out",
+    "-32002": "Cancelled",
+    "-32003": "Not available (e.g. paste without Accessibility permission)",
+    "-32004": "Extension error (generic failure reported by the extension)"
+  },
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Lowercase letters, digits and dashes; starts with a letter or digit."
+    },
+    "Icon": {
+      "type": "string",
+      "minLength": 1,
+      "description": "An emoji or short text (e.g. \"🔑\"), or a path to a .png/.svg/.jpg relative to the extension folder (e.g. \"icon.png\")."
+    },
+
+    "Manifest": {
+      "type": "object",
+      "description": "headlamp.json, at the root of the extension folder.",
+      "required": ["id", "name", "version", "run", "commands"],
+      "additionalProperties": false,
+      "properties": {
+        "$schema": { "type": "string" },
+        "id": { "$ref": "#/$defs/Id", "description": "Unique id. Also the folder name when installed." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+].*)?$" },
+        "description": { "type": "string", "maxLength": 300 },
+        "author": { "type": "string" },
+        "icon": { "$ref": "#/$defs/Icon" },
+        "run": { "$ref": "#/$defs/RunSpec" },
+        "commands": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ManifestCommand" } },
+        "preferences": { "type": "array", "items": { "$ref": "#/$defs/Preference" }, "default": [] },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/Capability" },
+          "default": []
+        },
+        "idleTimeoutSeconds": {
+          "type": "integer", "minimum": 5, "maximum": 86400, "default": 300,
+          "description": "Stop the process after this long without traffic while none of its views is open."
+        }
+      }
+    },
+    "RunSpec": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "minLength": 1, "description": "Executable: a name looked up on the user's login-shell PATH (node, python3) or a path relative to the extension folder (./bin/ext)." },
+        "args": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "env": { "type": "object", "additionalProperties": { "type": "string" }, "default": {} }
+      }
+    },
+    "ManifestCommand": {
+      "type": "object",
+      "required": ["id", "title", "mode"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/Id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "keywords": { "type": "array", "items": { "type": "string" }, "default": [] },
+        "icon": { "$ref": "#/$defs/Icon" },
+        "mode": {
+          "enum": ["view", "no-view"],
+          "description": "view: opens a view (the extension must send ui/render). no-view: runs in the background; the panel stays on the main search and shows toasts."
+        }
+      }
+    },
+    "Capability": {
+      "enum": ["clipboard", "paste", "open", "storage", "secrets"],
+      "description": "clipboard: clipboard/copy. paste: clipboard/paste (needs Accessibility permission). open: open URLs/files. storage: key-value storage. secrets: macOS Keychain."
+    },
+    "Preference": {
+      "type": "object",
+      "required": ["id", "title", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "enum": ["text", "password", "number", "checkbox", "dropdown"] },
+        "required": { "type": "boolean", "default": false },
+        "secret": { "type": "boolean", "default": false, "description": "Store in the Keychain instead of the preferences file. Implied by type password." },
+        "default": { "type": ["string", "number", "boolean"] },
+        "placeholder": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/Option" }, "description": "Required for dropdown." }
+      }
+    },
+    "Option": {
+      "type": "object",
+      "required": ["value", "title"],
+      "additionalProperties": false,
+      "properties": { "value": { "type": "string" }, "title": { "type": "string" } }
+    },
+
+    "Shortcut": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "description": "Keyboard shortcut. key is a single character (\"c\") or one of enter, backspace, delete, tab, up, down, left, right. Enter (no modifiers) always runs the first action and Cmd+K opens the actions menu, so don't use those.",
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "modifiers": { "type": "array", "uniqueItems": true, "items": { "enum": ["cmd", "ctrl", "opt", "shift"] }, "default": [] }
+      }
+    },
+    "Action": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "description": "Something the user can do. The first action of an item or view is the primary action (Enter). The host sends action/run with this id.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "icon": { "$ref": "#/$defs/Icon" },
+        "shortcut": { "$ref": "#/$defs/Shortcut" },
+        "style": { "enum": ["default", "destructive"], "default": "default" }
+      }
+    },
+    "Accessory": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Small label on the right of a list row.",
+      "properties": {
+        "text": { "type": "string" },
+        "tag": { "type": "string", "description": "Text shown as a pill." },
+        "icon": { "$ref": "#/$defs/Icon" },
+        "tooltip": { "type": "string" }
+      }
+    },
+    "ListItem": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Unique within the list; sent back in action/run as itemId." },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "icon": { "$ref": "#/$defs/Icon" },
+        "keywords": { "type": "array", "items": { "type": "string" }, "description": "Extra text matched by host filtering." },
+        "accessories": { "type": "array", "items": { "$ref": "#/$defs/Accessory" } },
+        "section": { "type": "string", "description": "Items with the same section are grouped under this heading, in order of first appearance." },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
+      }
+    },
+    "EmptyView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "title": { "type": "string" }, "description": { "type": "string" }, "icon": { "$ref": "#/$defs/Icon" } }
+    },
+    "ListView": {
+      "type": "object",
+      "required": ["type", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "list" },
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "isLoading": { "type": "boolean", "default": false },
+        "searchBarPlaceholder": { "type": "string" },
+        "filtering": {
+          "enum": ["host", "extension"],
+          "default": "host",
+          "description": "host: Headlamp fuzzy-filters items by title, subtitle and keywords as the user types. extension: Headlamp sends query/changed and you render new items."
+        },
+        "searchText": { "type": "string", "description": "Set the search bar text (only applied when the view is first shown)." },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ListItem" } },
+        "emptyView": { "$ref": "#/$defs/EmptyView" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "description": "Actions available when the list is empty or as extra actions in the menu." }
+      }
+    },
+    "MetadataEntry": {
+      "type": "object",
+      "required": ["label", "value"],
+      "additionalProperties": false,
+      "properties": { "label": { "type": "string" }, "value": { "type": "string" } }
+    },
+    "DetailView": {
+      "type": "object",
+      "required": ["type", "markdown"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "detail" },
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "isLoading": { "type": "boolean", "default": false },
+        "markdown": { "type": "string", "description": "CommonMark. Raw HTML is shown as text." },
+        "metadata": { "type": "array", "items": { "$ref": "#/$defs/MetadataEntry" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" } }
+      }
+    },
+    "FormField": {
+      "type": "object",
+      "required": ["id", "type", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "enum": ["text", "password", "textarea", "dropdown", "checkbox"] },
+        "title": { "type": "string" },
+        "placeholder": { "type": "string" },
+        "info": { "type": "string", "description": "Help text under the field." },
+        "value": { "type": ["string", "boolean"], "description": "Initial value: a string, or a boolean for checkbox." },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/Option" }, "description": "Required for dropdown." },
+        "required": { "type": "boolean", "default": false }
+      }
+    },
+    "FormView": {
+      "type": "object",
+      "required": ["type", "fields", "actions"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "form" },
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "isLoading": { "type": "boolean", "default": false },
+        "description": { "type": "string", "description": "Text shown above the fields." },
+        "error": { "type": "string", "description": "Error text shown above the fields (e.g. 'Wrong password')." },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/FormField" } },
+        "actions": {
+          "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Action" },
+          "description": "The first action submits the form (Enter or Cmd+Enter); action/run carries formValues."
+        }
+      }
+    },
+    "View": {
+      "oneOf": [ { "$ref": "#/$defs/ListView" }, { "$ref": "#/$defs/DetailView" }, { "$ref": "#/$defs/FormView" } ],
+      "description": "What the panel shows. Discriminated by type."
+    },
+
+    "EmptyParams": { "type": "object", "additionalProperties": false },
+    "EmptyResult": { "type": "object" },
+    "InitializeParams": {
+      "type": "object",
+      "required": ["protocolVersion", "hostVersion", "extensionId", "preferences", "supportPath"],
+      "additionalProperties": false,
+      "properties": {
+        "protocolVersion": { "type": "integer" },
+        "hostVersion": { "type": "string" },
+        "extensionId": { "type": "string" },
+        "preferences": { "type": "object", "description": "Preference id → value (secret ones included). Missing optional preferences use their default, if any." },
+        "supportPath": { "type": "string", "description": "A folder the extension may write to (caches, files)." }
+      }
+    },
+    "InitializeResult": {
+      "type": "object",
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "CommandRunParams": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string", "description": "Command id from the manifest." },
+        "arguments": { "type": "object" }
+      }
+    },
+    "ActionRunParams": {
+      "type": "object",
+      "required": ["actionId"],
+      "additionalProperties": false,
+      "properties": {
+        "actionId": { "type": "string" },
+        "itemId": { "type": "string", "description": "Set when the action belongs to a list item." },
+        "viewId": { "type": "string", "description": "The view's id, if it had one." },
+        "formValues": { "type": "object", "additionalProperties": { "type": ["string", "boolean"] }, "description": "Field id → value, for form views." }
+      }
+    },
+    "QueryChangedParams": {
+      "type": "object",
+      "required": ["query"],
+      "additionalProperties": false,
+      "properties": { "query": { "type": "string" }, "viewId": { "type": "string" } }
+    },
+    "ViewPoppedParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "viewId": { "type": "string" } }
+    },
+    "CancelParams": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": { "id": { "type": ["integer", "string"], "description": "id of the request to cancel." } }
+    },
+    "UiRenderParams": {
+      "type": "object",
+      "required": ["view"],
+      "additionalProperties": false,
+      "properties": { "view": { "$ref": "#/$defs/View" } }
+    },
+    "ToastParams": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "style": { "enum": ["success", "failure", "info"], "default": "info" },
+        "title": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    },
+    "ClipboardCopyParams": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string" },
+        "concealed": { "type": "boolean", "default": false, "description": "Mark as org.nspasteboard.ConcealedType so clipboard managers (including Headlamp's) skip it." },
+        "clearAfterMs": { "type": "integer", "minimum": 0, "description": "Clear the clipboard after this long, unless something else was copied meanwhile. 0 or absent: never." }
+      }
+    },
+    "OpenParams": {
+      "type": "object",
+      "required": ["target"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "type": "string", "description": "A URL (https://, mailto:, any scheme) or an absolute file path." },
+        "application": { "type": "string", "description": "Optional app name or path to open it with." }
+      }
+    },
+    "KeyParams": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": { "key": { "type": "string", "minLength": 1, "maxLength": 256 } }
+    },
+    "StorageSetParams": {
+      "type": "object",
+      "required": ["key", "value"],
+      "additionalProperties": false,
+      "properties": { "key": { "type": "string", "minLength": 1, "maxLength": 256 }, "value": { "description": "Any JSON value." } }
+    },
+    "StorageGetResult": {
+      "type": "object",
+      "required": ["value"],
+      "properties": { "value": { "description": "The stored JSON value, or null." } }
+    },
+    "SecretSetParams": {
+      "type": "object",
+      "required": ["key", "value"],
+      "additionalProperties": false,
+      "properties": { "key": { "type": "string", "minLength": 1, "maxLength": 256 }, "value": { "type": "string" } }
+    },
+    "SecretGetResult": {
+      "type": "object",
+      "required": ["value"],
+      "properties": { "value": { "type": ["string", "null"] } }
+    },
+
+    "Message": {
+      "description": "Any JSON-RPC 2.0 message (one per line).",
+      "oneOf": [ { "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/Notification" }, { "$ref": "#/$defs/SuccessResponse" }, { "$ref": "#/$defs/ErrorResponse" } ]
+    },
+    "Request": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": ["integer", "string"] },
+        "method": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    },
+    "Notification": {
+      "type": "object",
+      "required": ["jsonrpc", "method"],
+      "not": { "required": ["id"] },
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    },
+    "SuccessResponse": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": ["integer", "string"] },
+        "result": {}
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": ["integer", "string", "null"] },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": { "code": { "type": "integer" }, "message": { "type": "string" }, "data": {} }
+        }
+      }
+    }
+  }
+}

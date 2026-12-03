@@ -2,5 +2,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // `headlamp ext …` is the extension CLI (validate/test/install); no GUI.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("ext") {
+        std::process::exit(headlamp_lib::extensions::harness::cli(&args[2..]));
+    }
     headlamp_lib::run();
 }
