@@ -31,7 +31,9 @@ pub const CONFIGURE_CMD: &str = "__configure";
 enum SessionKind {
     Command,
     /// Host-made preferences form; optionally run a command after saving.
-    Configure { then_run: Option<String> },
+    Configure {
+        then_run: Option<String>,
+    },
     /// Host-made detail view describing a manifest that failed to load.
     LoadError,
 }
@@ -127,7 +129,11 @@ impl GuiHost {
 
     pub fn set_load_errors(&self, errs: Vec<LoadError>) {
         for e in &errs {
-            log::warn!("extension at {} failed to load: {}", e.dir.display(), e.errors.join("; "));
+            log::warn!(
+                "extension at {} failed to load: {}",
+                e.dir.display(),
+                e.errors.join("; ")
+            );
         }
         *self.load_errors.write() = errs;
     }
@@ -163,7 +169,11 @@ impl GuiHost {
             }
         }
         for (i, e) in self.load_errors.read().iter().enumerate() {
-            let name = e.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = e
+                .dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             items.push(Item {
                 id: format!("__error/{i}"),
                 title: format!("{name}: extension failed to load"),
@@ -198,7 +208,12 @@ impl GuiHost {
         let _ = self.app.emit_to(
             panel::LABEL,
             "ext:toast",
-            Toast { style: style.into(), title: title.into(), message, source: source.into() },
+            Toast {
+                style: style.into(),
+                title: title.into(),
+                message,
+                source: source.into(),
+            },
         );
     }
 
@@ -207,7 +222,13 @@ impl GuiHost {
         g.as_mut().filter(|s| s.id == id).map(f)
     }
 
-    fn new_session(&self, ext: &Extension, command_id: &str, title: &str, kind: SessionKind) -> u64 {
+    fn new_session(
+        &self,
+        ext: &Extension,
+        command_id: &str,
+        title: &str,
+        kind: SessionKind,
+    ) -> u64 {
         let id = self.next_session.fetch_add(1, Ordering::SeqCst);
         *self.session.lock() = Some(Session {
             id,
@@ -230,12 +251,18 @@ impl GuiHost {
             return self.show_load_error(i.parse().unwrap_or(0));
         }
         let (ext_id, cmd) = item_id.split_once('/').ok_or("malformed command id")?;
-        let ext = self.runtime().extension(ext_id).ok_or_else(|| format!("extension {ext_id} is not loaded"))?;
+        let ext = self
+            .runtime()
+            .extension(ext_id)
+            .ok_or_else(|| format!("extension {ext_id} is not loaded"))?;
         if cmd == CONFIGURE_CMD {
             self.show_configure(&ext, None);
             return Ok(());
         }
-        let command = ext.command(cmd).ok_or_else(|| format!("{ext_id} has no command {cmd}"))?.clone();
+        let command = ext
+            .command(cmd)
+            .ok_or_else(|| format!("{ext_id} has no command {cmd}"))?
+            .clone();
         if !self.missing_required(&ext).is_empty() {
             self.show_configure(&ext, Some(cmd.to_owned()));
             return Ok(());
@@ -243,12 +270,23 @@ impl GuiHost {
         if command.mode == CommandMode::NoView {
             *self.session.lock() = None;
             self.emit_session();
-            self.toast("loading", format!("Running {}…", command.title), None, &ext.manifest.name);
+            self.toast(
+                "loading",
+                format!("Running {}…", command.title),
+                None,
+                &ext.manifest.name,
+            );
             let me = self.clone();
-            let (ext_id, cmd, name) = (ext_id.to_owned(), cmd.to_owned(), ext.manifest.name.clone());
+            let (ext_id, cmd, name) =
+                (ext_id.to_owned(), cmd.to_owned(), ext.manifest.name.clone());
             std::thread::spawn(move || {
                 if let Err(e) = me.runtime().run_command(&ext_id, &cmd, None) {
-                    me.toast("failure", format!("{} failed", command.title), Some(e.message), &name);
+                    me.toast(
+                        "failure",
+                        format!("{} failed", command.title),
+                        Some(e.message),
+                        &name,
+                    );
                 }
             });
             return Ok(());
@@ -285,12 +323,21 @@ impl GuiHost {
     }
 
     fn show_load_error(&self, i: usize) -> Result<(), String> {
-        let e = self.load_errors.read().get(i).cloned().ok_or("no such load error")?;
+        let e = self
+            .load_errors
+            .read()
+            .get(i)
+            .cloned()
+            .ok_or("no such load error")?;
         let id = self.next_session.fetch_add(1, Ordering::SeqCst);
         let md = format!(
             "# Extension failed to load\n\n`{}`\n\n{}\n\nCheck it with:\n\n```\nheadlamp ext validate \"{}\"\n```",
             e.dir.display(),
-            e.errors.iter().map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n"),
+            e.errors
+                .iter()
+                .map(|x| format!("- {x}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
             e.dir.display()
         );
         *self.session.lock() = Some(Session {
@@ -322,7 +369,12 @@ impl GuiHost {
             .unwrap_or_default()
     }
 
-    fn stored_pref(&self, ext: &Extension, file: &Map<String, Value>, pref: &super::manifest::Preference) -> Option<Value> {
+    fn stored_pref(
+        &self,
+        ext: &Extension,
+        file: &Map<String, Value>,
+        pref: &super::manifest::Preference,
+    ) -> Option<Value> {
         if pref.is_secret() {
             keychain::get(PREFS_SERVICE, &format!("pref:{}:{}", ext.id(), pref.id))
                 .ok()
@@ -379,7 +431,10 @@ impl GuiHost {
             })
             .collect();
         let description = if then_run.is_some() {
-            format!("{} needs a few settings before first use.", ext.manifest.name)
+            format!(
+                "{} needs a few settings before first use.",
+                ext.manifest.name
+            )
         } else {
             ext.manifest.description.clone()
         };
@@ -390,7 +445,12 @@ impl GuiHost {
             "fields": fields,
             "actions": [{ "id": SAVE_PREFS_ACTION, "title": "Save Preferences" }],
         });
-        let sid = self.new_session(ext, CONFIGURE_CMD, &format!("Configure {}", ext.manifest.name), SessionKind::Configure { then_run });
+        let sid = self.new_session(
+            ext,
+            CONFIGURE_CMD,
+            &format!("Configure {}", ext.manifest.name),
+            SessionKind::Configure { then_run },
+        );
         self.with_session(sid, |s| {
             s.stack.push(view);
             s.loading = false;
@@ -398,7 +458,11 @@ impl GuiHost {
         self.emit_session();
     }
 
-    fn save_preferences(self: &Arc<Self>, ext: &Extension, values: &Map<String, Value>) -> Result<(), String> {
+    fn save_preferences(
+        self: &Arc<Self>,
+        ext: &Extension,
+        values: &Map<String, Value>,
+    ) -> Result<(), String> {
         let _g = self.file_lock.lock();
         let mut file = self.read_prefs_file();
         let entry = file.entry(ext.id().to_owned()).or_insert_with(|| json!({}));
@@ -406,7 +470,11 @@ impl GuiHost {
             let Some(v) = values.get(&p.id) else { continue };
             let v = match (p.kind.as_str(), v) {
                 ("number", Value::String(s)) if !s.trim().is_empty() => {
-                    json!(s.trim().parse::<f64>().map_err(|_| format!("{} must be a number", p.title))?)
+                    json!(
+                        s.trim()
+                            .parse::<f64>()
+                            .map_err(|_| format!("{} must be a number", p.title))?
+                    )
                 }
                 _ => v.clone(),
             };
@@ -422,8 +490,11 @@ impl GuiHost {
         if let Some(dir) = self.prefs_file().parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        std::fs::write(self.prefs_file(), serde_json::to_string_pretty(&file).unwrap_or_default())
-            .map_err(|e| e.to_string())?;
+        std::fs::write(
+            self.prefs_file(),
+            serde_json::to_string_pretty(&file).unwrap_or_default(),
+        )
+        .map_err(|e| e.to_string())?;
         drop(_g);
         let missing = self.missing_required(ext);
         if !missing.is_empty() {
@@ -435,8 +506,11 @@ impl GuiHost {
     }
 
     fn log_file_for(&self, ext_id: &str) -> PathBuf {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        home.join("Library/Logs/Headlamp/extensions").join(format!("{ext_id}.log"))
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        home.join("Library/Logs/Headlamp/extensions")
+            .join(format!("{ext_id}.log"))
     }
 
     fn storage_path(&self, ext: &Extension) -> PathBuf {
@@ -522,13 +596,23 @@ impl Host for GuiHost {
     fn ui(&self, ext: &Extension, event: UiEvent) {
         let active = {
             let g = self.session.lock();
-            g.as_ref().filter(|s| s.ext_id == ext.id() && matches!(s.kind, SessionKind::Command)).map(|s| s.id)
+            g.as_ref()
+                .filter(|s| s.ext_id == ext.id() && matches!(s.kind, SessionKind::Command))
+                .map(|s| s.id)
         };
         match event {
-            UiEvent::Toast { style, title, message } => self.toast(&style, title, message, &ext.manifest.name),
+            UiEvent::Toast {
+                style,
+                title,
+                message,
+            } => self.toast(&style, title, message, &ext.manifest.name),
             UiEvent::ClosePanel => panel::hide(&self.app),
             UiEvent::Render(view) | UiEvent::Push(view) if active.is_none() => {
-                log::debug!("extension {}: view update with no open session ignored ({})", ext.id(), view["type"]);
+                log::debug!(
+                    "extension {}: view update with no open session ignored ({})",
+                    ext.id(),
+                    view["type"]
+                );
             }
             UiEvent::Render(view) => {
                 self.with_session(active.unwrap(), |s| {
@@ -581,24 +665,48 @@ impl Host for GuiHost {
             ));
         }
         std::thread::sleep(Duration::from_millis(30));
-        if paste::cmd_v() { Ok(()) } else { Err(RpcError::new(code::INTERNAL, "couldn't post Cmd+V")) }
+        if paste::cmd_v() {
+            Ok(())
+        } else {
+            Err(RpcError::new(code::INTERNAL, "couldn't post Cmd+V"))
+        }
     }
 
-    fn open(&self, _ext: &Extension, target: &str, application: Option<&str>) -> Result<(), RpcError> {
-        let looks_ok = target.starts_with('/') || target.split_once(':').is_some_and(|(s, _)| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    fn open(
+        &self,
+        _ext: &Extension,
+        target: &str,
+        application: Option<&str>,
+    ) -> Result<(), RpcError> {
+        let looks_ok = target.starts_with('/')
+            || target.split_once(':').is_some_and(|(s, _)| {
+                !s.is_empty()
+                    && s.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+            });
         if !looks_ok {
-            return Err(RpcError::new(code::INVALID_PARAMS, "target must be a URL with a scheme or an absolute path"));
+            return Err(RpcError::new(
+                code::INVALID_PARAMS,
+                "target must be a URL with a scheme or an absolute path",
+            ));
         }
         let mut cmd = std::process::Command::new("/usr/bin/open");
         if let Some(app) = application {
             cmd.arg("-a").arg(app);
         }
-        cmd.arg(target).spawn().map(|_| ()).map_err(|e| RpcError::new(code::INTERNAL, e.to_string()))
+        cmd.arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| RpcError::new(code::INTERNAL, e.to_string()))
     }
 
     fn storage_get(&self, ext: &Extension, key: &str) -> Result<Value, RpcError> {
         let _g = self.file_lock.lock();
-        Ok(self.read_storage(ext).get(key).cloned().unwrap_or(Value::Null))
+        Ok(self
+            .read_storage(ext)
+            .get(key)
+            .cloned()
+            .unwrap_or(Value::Null))
     }
 
     fn storage_set(&self, ext: &Extension, key: &str, value: Value) -> Result<(), RpcError> {
@@ -620,7 +728,8 @@ impl Host for GuiHost {
     }
 
     fn secret_set(&self, ext: &Extension, key: &str, value: &str) -> Result<(), RpcError> {
-        keychain::set(&secret_service(ext), key, value).map_err(|e| RpcError::new(code::INTERNAL, e))
+        keychain::set(&secret_service(ext), key, value)
+            .map_err(|e| RpcError::new(code::INTERNAL, e))
     }
 
     fn secret_delete(&self, ext: &Extension, key: &str) -> Result<(), RpcError> {
@@ -631,7 +740,10 @@ impl Host for GuiHost {
         let file = self.read_prefs_file();
         let mut out = Map::new();
         for p in &ext.manifest.preferences {
-            if let Some(v) = self.stored_pref(ext, &file, p).or_else(|| p.default.clone()) {
+            if let Some(v) = self
+                .stored_pref(ext, &file, p)
+                .or_else(|| p.default.clone())
+            {
                 out.insert(p.id.clone(), v);
             }
         }
@@ -659,25 +771,53 @@ impl Host for GuiHost {
             (Problem::Exited(msg), Some((sid, _))) => {
                 self.with_session(sid, |s| {
                     s.loading = false;
-                    s.error = Some(SessionError { title: format!("{name} stopped unexpectedly"), message: msg, log_path, can_retry: true });
+                    s.error = Some(SessionError {
+                        title: format!("{name} stopped unexpectedly"),
+                        message: msg,
+                        log_path,
+                        can_retry: true,
+                    });
                 });
                 self.emit_session();
             }
             (Problem::InvalidMessage(msg), Some((sid, true))) => {
                 self.with_session(sid, |s| {
                     s.loading = false;
-                    s.error = Some(SessionError { title: format!("{name} sent an invalid message"), message: msg, log_path, can_retry: true });
+                    s.error = Some(SessionError {
+                        title: format!("{name} sent an invalid message"),
+                        message: msg,
+                        log_path,
+                        can_retry: true,
+                    });
                 });
                 self.emit_session();
             }
-            (Problem::Exited(msg), None) => self.toast("failure", format!("{name} stopped unexpectedly"), Some(msg), name),
-            (Problem::InvalidMessage(msg), _) => self.toast("failure", format!("{name} sent an invalid message"), Some(msg), name),
-            (Problem::Capability(msg), _) => self.toast("failure", format!("{name}: capability not declared"), Some(msg), name),
+            (Problem::Exited(msg), None) => self.toast(
+                "failure",
+                format!("{name} stopped unexpectedly"),
+                Some(msg),
+                name,
+            ),
+            (Problem::InvalidMessage(msg), _) => self.toast(
+                "failure",
+                format!("{name} sent an invalid message"),
+                Some(msg),
+                name,
+            ),
+            (Problem::Capability(msg), _) => self.toast(
+                "failure",
+                format!("{name}: capability not declared"),
+                Some(msg),
+                name,
+            ),
         }
     }
 
     fn is_busy(&self, ext_id: &str) -> bool {
-        self.session.lock().as_ref().is_some_and(|s| s.ext_id == ext_id)
+        self.session
+            .lock()
+            .as_ref()
+            .is_some_and(|s| s.ext_id == ext_id)
     }
 }
 
@@ -720,7 +860,11 @@ pub async fn ext_action(
 ) -> Result<(), String> {
     let g = gui(&app);
     let Some((ext_id, kind, view_id)) = g.with_session(session_id, |s| {
-        (s.ext_id.clone(), s.kind.clone(), s.stack.last().and_then(|v| v.get("id").cloned()))
+        (
+            s.ext_id.clone(),
+            s.kind.clone(),
+            s.stack.last().and_then(|v| v.get("id").cloned()),
+        )
     }) else {
         return Err("this view is no longer open".into());
     };
@@ -815,6 +959,8 @@ pub fn ext_retry(app: AppHandle, session_id: u64) {
 #[tauri::command]
 pub fn ext_open_log(path: String) {
     if path.ends_with(".log") {
-        let _ = std::process::Command::new("/usr/bin/open").arg(path).spawn();
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(path)
+            .spawn();
     }
 }

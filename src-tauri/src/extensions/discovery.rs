@@ -15,24 +15,34 @@ pub struct LoadError {
 
 /// Installed extensions live here (one folder per extension).
 pub fn installed_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     home.join("Library/Application Support/dev.headlamp.launcher/extensions")
 }
 
 pub fn discover(installed: &Path, dev_paths: &[PathBuf]) -> (Vec<Extension>, Vec<LoadError>) {
     let mut found = Vec::new();
     let mut errors = Vec::new();
-    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
+    // Dev paths first, so a dev copy overrides an installed one with the same id.
+    let mut candidates: Vec<(PathBuf, bool)> =
+        dev_paths.iter().map(|d| (d.clone(), true)).collect();
     if let Ok(rd) = std::fs::read_dir(installed) {
-        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        let mut dirs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
         dirs.sort();
         candidates.extend(dirs.into_iter().map(|d| (d, false)));
     }
-    candidates.extend(dev_paths.iter().map(|d| (d.clone(), true)));
     for (dir, dev) in candidates {
         if !dir.join(MANIFEST_FILE).is_file() {
             if dev {
-                errors.push(LoadError { dir, errors: vec![format!("no {MANIFEST_FILE} in dev path")] });
+                errors.push(LoadError {
+                    dir,
+                    errors: vec![format!("no {MANIFEST_FILE} in dev path")],
+                });
             }
             continue;
         }
@@ -59,9 +69,11 @@ pub fn watch(roots: Vec<PathBuf>, on_change: impl Fn(Vec<PathBuf>) + Send + 'sta
         .name("ext-watch".into())
         .spawn(move || {
             let (tx, rx) = channel::<Vec<PathBuf>>();
-            let Ok(mut w) = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-                if let Ok(ev) = res {
-                    if !matches!(ev.kind, notify::EventKind::Access(_)) {
+            let Ok(mut w) =
+                notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                    if let Ok(ev) = res
+                        && !matches!(ev.kind, notify::EventKind::Access(_))
+                    {
                         let paths: Vec<PathBuf> = ev
                             .paths
                             .into_iter()
@@ -74,8 +86,8 @@ pub fn watch(roots: Vec<PathBuf>, on_change: impl Fn(Vec<PathBuf>) + Send + 'sta
                             let _ = tx.send(paths);
                         }
                     }
-                }
-            }) else {
+                })
+            else {
                 log::warn!("extensions: file watcher unavailable");
                 return;
             };

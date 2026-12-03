@@ -15,7 +15,14 @@ pub fn login_path() -> &'static str {
         if let Ok(p) = std::env::var("PATH") {
             parts.extend(p.split(':').map(str::to_owned));
         }
-        for p in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+        for p in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+        ] {
             parts.push(p.to_owned());
         }
         let mut seen = std::collections::HashSet::new();
@@ -56,7 +63,11 @@ fn read_login_path() -> Option<String> {
 /// Find an executable by name on `path` (like `which`).
 pub fn which(name: &str, path: &str) -> Option<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    path.split(':').map(|d| std::path::Path::new(d).join(name)).find(|p| {
-        p.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
-    })
+    path.split(':')
+        .map(|d| std::path::Path::new(d).join(name))
+        .find(|p| {
+            p.metadata()
+                .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        })
 }

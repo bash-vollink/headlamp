@@ -22,14 +22,17 @@ pub fn request_trust() {
     use core_foundation::dictionary::CFDictionary;
     use core_foundation::string::CFString;
     let key = CFString::new("AXTrustedCheckOptionPrompt");
-    let dict = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
+    let dict =
+        CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
     unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef() as *const c_void) };
 }
 
 /// Post Cmd+V. Returns false if events couldn't be created.
 pub fn cmd_v() -> bool {
     const KEY_V: u16 = 9;
-    let Ok(src) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else { return false };
+    let Ok(src) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
+        return false;
+    };
     let (Ok(down), Ok(up)) = (
         CGEvent::new_keyboard_event(src.clone(), KEY_V, true),
         CGEvent::new_keyboard_event(src, KEY_V, false),

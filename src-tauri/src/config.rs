@@ -72,7 +72,10 @@ impl Config {
     }
 
     pub fn expanded_dev_paths(&self) -> Vec<PathBuf> {
-        self.extension_dev_paths.iter().map(|d| expand_tilde(d)).collect()
+        self.extension_dev_paths
+            .iter()
+            .map(|d| expand_tilde(d))
+            .collect()
     }
 
     pub fn expanded_app_dirs(&self) -> Vec<PathBuf> {

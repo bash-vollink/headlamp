@@ -63,10 +63,21 @@ fn validate(args: &[String]) -> i32 {
         match manifest::load(&dir, true) {
             Ok(ext) => {
                 let m = &ext.manifest;
-                println!("✓ {} {} ({}): {} command(s), {} preference(s), capabilities: [{}]",
-                    m.id, m.version, dir.display(), m.commands.len(), m.preferences.len(), m.capabilities.join(", "));
+                println!(
+                    "✓ {} {} ({}): {} command(s), {} preference(s), capabilities: [{}]",
+                    m.id,
+                    m.version,
+                    dir.display(),
+                    m.commands.len(),
+                    m.preferences.len(),
+                    m.capabilities.join(", ")
+                );
                 if !m.run.command.contains('/')
-                    && crate::platform::shellenv::which(&m.run.command, crate::platform::shellenv::login_path()).is_none()
+                    && crate::platform::shellenv::which(
+                        &m.run.command,
+                        crate::platform::shellenv::login_path(),
+                    )
+                    .is_none()
                 {
                     println!("  warning: `{}` is not on your PATH", m.run.command);
                 }
@@ -107,16 +118,32 @@ fn install(args: &[String]) -> i32 {
     let dest = super::discovery::installed_dir().join(ext.id());
     if dest.exists() || dest.is_symlink() {
         if !force {
-            eprintln!("✗ {} already exists (use --force to replace)", dest.display());
+            eprintln!(
+                "✗ {} already exists (use --force to replace)",
+                dest.display()
+            );
             return 1;
         }
-        let _ = if dest.is_symlink() || dest.is_file() { std::fs::remove_file(&dest) } else { std::fs::remove_dir_all(&dest) };
+        let _ = if dest.is_symlink() || dest.is_file() {
+            std::fs::remove_file(&dest)
+        } else {
+            std::fs::remove_dir_all(&dest)
+        };
     }
     let _ = std::fs::create_dir_all(dest.parent().unwrap());
-    let res = if link { std::os::unix::fs::symlink(&src, &dest) } else { copy_dir(&src, &dest) };
+    let res = if link {
+        std::os::unix::fs::symlink(&src, &dest)
+    } else {
+        copy_dir(&src, &dest)
+    };
     match res {
         Ok(()) => {
-            println!("✓ installed {} → {}{}", ext.id(), dest.display(), if link { " (symlink)" } else { "" });
+            println!(
+                "✓ installed {} → {}{}",
+                ext.id(),
+                dest.display(),
+                if link { " (symlink)" } else { "" }
+            );
             0
         }
         Err(e) => {
@@ -159,6 +186,8 @@ struct HarnessHost {
     secrets: Mutex<Map<String, Value>>,
     prefs: Map<String, Value>,
     secret_prefs: HashSet<String>,
+    /// Ids of pending secrets/get requests (their results are redacted).
+    secret_gets: Mutex<HashSet<String>>,
     /// Password field ids of the most recent form (redacted in action/run).
     password_fields: Mutex<HashSet<String>>,
     problems: AtomicUsize,
@@ -167,7 +196,11 @@ struct HarnessHost {
 
 impl HarnessHost {
     fn out(&self, s: impl AsRef<str>) {
-        println!("[{:>6.0}ms] {}", self.started.elapsed().as_secs_f64() * 1000.0, s.as_ref());
+        println!(
+            "[{:>6.0}ms] {}",
+            self.started.elapsed().as_secs_f64() * 1000.0,
+            s.as_ref()
+        );
     }
 
     fn fail(&self, s: impl AsRef<str>) {
@@ -176,11 +209,36 @@ impl HarnessHost {
     }
 
     fn redact(&self, v: &mut Value) {
-        let method = v.get("method").and_then(Value::as_str).unwrap_or("").to_owned();
-        let Some(params) = v.get_mut("params") else { return };
+        let method = v
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let id = v.get("id").map(Value::to_string);
+        if method == "secrets/get" {
+            if let Some(id) = &id {
+                self.secret_gets.lock().insert(id.clone());
+            }
+        } else if method.is_empty() {
+            if let (Some(id), Some(result)) = (&id, v.get_mut("result"))
+                && self.secret_gets.lock().remove(id)
+                && result.get("value").is_some_and(|x| !x.is_null())
+            {
+                result["value"] = json!("<secret>");
+            }
+            return;
+        }
+        let Some(params) = v.get_mut("params") else {
+            return;
+        };
         match method.as_str() {
-            "clipboard/copy" | "clipboard/paste" if params.get("concealed") == Some(&json!(true)) => {
-                let n = params["text"].as_str().map(|s| s.chars().count()).unwrap_or(0);
+            "clipboard/copy" | "clipboard/paste"
+                if params.get("concealed") == Some(&json!(true)) =>
+            {
+                let n = params["text"]
+                    .as_str()
+                    .map(|s| s.chars().count())
+                    .unwrap_or(0);
                 params["text"] = json!(format!("<concealed: {n} chars>"));
             }
             "secrets/set" => params["value"] = json!("<secret>"),
@@ -209,10 +267,10 @@ impl HarnessHost {
                     let mut pw = self.password_fields.lock();
                     pw.clear();
                     for f in fields {
-                        if f["type"] == "password" {
-                            if let Some(id) = f["id"].as_str() {
-                                pw.insert(id.to_owned());
-                            }
+                        if f["type"] == "password"
+                            && let Some(id) = f["id"].as_str()
+                        {
+                            pw.insert(id.to_owned());
                         }
                     }
                 }
@@ -222,7 +280,15 @@ impl HarnessHost {
         }
     }
 
-    fn wait_for(&self, cursor: &mut usize, method: &str, path: Option<&str>, equals: Option<&Value>, contains: Option<&str>, timeout: Duration) -> bool {
+    fn wait_for(
+        &self,
+        cursor: &mut usize,
+        method: &str,
+        path: Option<&str>,
+        equals: Option<&Value>,
+        contains: Option<&str>,
+        timeout: Duration,
+    ) -> bool {
         let deadline = Instant::now() + timeout;
         loop {
             {
@@ -241,10 +307,10 @@ impl HarnessHost {
                             continue;
                         }
                     }
-                    if let Some(c) = contains {
-                        if !m.params.to_string().contains(c) {
-                            continue;
-                        }
+                    if let Some(c) = contains
+                        && !m.params.to_string().contains(c)
+                    {
+                        continue;
                     }
                     *cursor = i + 1;
                     return true;
@@ -260,12 +326,14 @@ impl HarnessHost {
 
 /// In transcripts, show long item lists as a count plus the first few titles.
 fn summarize_items(params: &mut Value) {
-    if let Some(items) = params.pointer_mut("/view/items").and_then(Value::as_array_mut) {
-        if items.len() > 3 {
-            let n = items.len();
-            items.truncate(3);
-            items.push(json!(format!("… {} more items", n - 3)));
-        }
+    if let Some(items) = params
+        .pointer_mut("/view/items")
+        .and_then(Value::as_array_mut)
+        && items.len() > 3
+    {
+        let n = items.len();
+        items.truncate(3);
+        items.push(json!(format!("… {} more items", n - 3)));
     }
 }
 
@@ -281,12 +349,24 @@ impl Host for HarnessHost {
             if req.paste { "paste" } else { "copy" },
             req.text.chars().count(),
             if req.concealed { ", concealed" } else { "" },
-            req.clear_after_ms.map(|ms| format!(", clears after {ms} ms")).unwrap_or_default()
+            req.clear_after_ms
+                .map(|ms| format!(", clears after {ms} ms"))
+                .unwrap_or_default()
         ));
         Ok(())
     }
-    fn open(&self, _ext: &Extension, target: &str, application: Option<&str>) -> Result<(), RpcError> {
-        self.out(format!("  effect: open {target}{}", application.map(|a| format!(" with {a}")).unwrap_or_default()));
+    fn open(
+        &self,
+        _ext: &Extension,
+        target: &str,
+        application: Option<&str>,
+    ) -> Result<(), RpcError> {
+        self.out(format!(
+            "  effect: open {target}{}",
+            application
+                .map(|a| format!(" with {a}"))
+                .unwrap_or_default()
+        ));
         Ok(())
     }
     fn storage_get(&self, _: &Extension, key: &str) -> Result<Value, RpcError> {
@@ -301,7 +381,12 @@ impl Host for HarnessHost {
         Ok(())
     }
     fn secret_get(&self, _: &Extension, key: &str) -> Result<Option<String>, RpcError> {
-        Ok(self.secrets.lock().get(key).and_then(Value::as_str).map(str::to_owned))
+        Ok(self
+            .secrets
+            .lock()
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned))
     }
     fn secret_set(&self, _: &Extension, key: &str, value: &str) -> Result<(), RpcError> {
         self.secrets.lock().insert(key.into(), json!(value));
@@ -344,13 +429,13 @@ impl Host for HarnessHost {
                 return;
             }
         };
-        if dir == '<' {
-            if let Some(m) = v.get("method").and_then(Value::as_str) {
-                self.messages.lock().push(Recorded {
-                    method: m.to_owned(),
-                    params: v.get("params").cloned().unwrap_or(json!({})),
-                });
-            }
+        if dir == '<'
+            && let Some(m) = v.get("method").and_then(Value::as_str)
+        {
+            self.messages.lock().push(Recorded {
+                method: m.to_owned(),
+                params: v.get("params").cloned().unwrap_or(json!({})),
+            });
         }
         self.redact(&mut v);
         let label = match (v.get("method").and_then(Value::as_str), v.get("id")) {
@@ -359,12 +444,20 @@ impl Host for HarnessHost {
             (None, Some(id)) => format!("result (id {id})"),
             _ => "?".into(),
         };
-        let body = v.get("params").or_else(|| v.get("result")).or_else(|| v.get("error")).cloned().unwrap_or(json!({}));
+        let body = v
+            .get("params")
+            .or_else(|| v.get("result"))
+            .or_else(|| v.get("error"))
+            .cloned()
+            .unwrap_or(json!({}));
         let mut text = body.to_string();
         if !self.verbose && text.chars().count() > 400 {
             text = text.chars().take(400).collect::<String>() + "…";
         }
-        self.out(format!("{} {label} {text}", if dir == '<' { "←" } else { "→" }));
+        self.out(format!(
+            "{} {label} {text}",
+            if dir == '<' { "←" } else { "→" }
+        ));
     }
     fn is_busy(&self, _: &str) -> bool {
         true
@@ -400,7 +493,10 @@ fn test(args: &[String]) -> i32 {
         p.is_file().then_some(p)
     });
     let script: Value = match &script_path {
-        Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())) {
+        Some(p) => match std::fs::read_to_string(p)
+            .map_err(|e| e.to_string())
+            .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+        {
             Ok(v) => v,
             Err(e) => {
                 println!("✗ can't read script {}: {e}", p.display());
@@ -415,18 +511,52 @@ fn test(args: &[String]) -> i32 {
             unsafe { std::env::set_var(k, v.as_str().unwrap_or_default()) };
         }
     }
-    println!("headlamp ext test: {} {} ({})", ext.manifest.id, ext.manifest.version, dir.display());
-    println!("script: {}", script_path.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "default (run every command)".into()));
+    println!(
+        "headlamp ext test: {} {} ({})",
+        ext.manifest.id,
+        ext.manifest.version,
+        dir.display()
+    );
+    println!(
+        "script: {}",
+        script_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "default (run every command)".into())
+    );
 
     let support = std::env::temp_dir().join("headlamp-harness").join(ext.id());
     let host = Arc::new(HarnessHost {
         verbose,
         started: Instant::now(),
         messages: Mutex::new(Vec::new()),
-        storage: Mutex::new(script.get("storage").and_then(Value::as_object).cloned().unwrap_or_default()),
-        secrets: Mutex::new(script.get("secrets").and_then(Value::as_object).cloned().unwrap_or_default()),
-        prefs: script.get("preferences").and_then(Value::as_object).cloned().unwrap_or_default(),
-        secret_prefs: ext.manifest.preferences.iter().filter(|p| p.is_secret()).map(|p| p.id.clone()).collect(),
+        storage: Mutex::new(
+            script
+                .get("storage")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+        ),
+        secrets: Mutex::new(
+            script
+                .get("secrets")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+        ),
+        prefs: script
+            .get("preferences")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+        secret_prefs: ext
+            .manifest
+            .preferences
+            .iter()
+            .filter(|p| p.is_secret())
+            .map(|p| p.id.clone())
+            .collect(),
+        secret_gets: Mutex::new(HashSet::new()),
         password_fields: Mutex::new(HashSet::new()),
         problems: AtomicUsize::new(0),
         support,
@@ -436,10 +566,17 @@ fn test(args: &[String]) -> i32 {
     rt.set_extensions(vec![ext.clone()], &[]);
 
     let mut cursor = 0usize;
-    let steps = script.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let steps = script
+        .get("steps")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     for (n, step) in steps.iter().enumerate() {
         let n = n + 1;
-        let expect_error = step.get("expectError").and_then(Value::as_bool).unwrap_or(false);
+        let expect_error = step
+            .get("expectError")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let check = |res: Result<Value, RpcError>, what: &str| match (res, expect_error) {
             (Ok(_), false) => {}
             (Err(e), true) => host.out(format!("✓ step {n}: {what} failed as expected: {e}")),
@@ -451,7 +588,9 @@ fn test(args: &[String]) -> i32 {
         }
         // Expectations look at everything the extension sent since the last
         // non-expect step, so several can check the same message.
-        let comment_only = step.as_object().is_some_and(|o| o.len() == 1 && o.contains_key("comment"));
+        let comment_only = step
+            .as_object()
+            .is_some_and(|o| o.len() == 1 && o.contains_key("comment"));
         if step.get("expect").is_none() && !comment_only {
             cursor = host.messages.lock().len();
         }
@@ -478,28 +617,44 @@ fn test(args: &[String]) -> i32 {
         } else if step.get("pop").is_some() {
             rt.notify(&ext_id, "view/popped", json!({}));
         } else if let Some(raw) = step.get("send") {
-            let line = raw.as_str().map(str::to_owned).unwrap_or_else(|| raw.to_string());
+            let line = raw
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| raw.to_string());
             if let Ok(p) = rt.process(&ext_id) {
                 let _ = p.send_raw(&line);
             }
         } else if let Some(ms) = step.get("sleep").and_then(Value::as_u64) {
             std::thread::sleep(Duration::from_millis(ms));
         } else if let Some(e) = step.get("expect") {
-            let method = e.get("method").and_then(Value::as_str).unwrap_or("ui/render");
+            let method = e
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("ui/render");
             let path = e.get("path").and_then(Value::as_str);
             let equals = e.get("equals");
             let contains = e.get("contains").and_then(Value::as_str);
-            let timeout = Duration::from_millis(e.get("timeoutMs").and_then(Value::as_u64).unwrap_or(5000));
+            let timeout =
+                Duration::from_millis(e.get("timeoutMs").and_then(Value::as_u64).unwrap_or(5000));
             let desc = format!(
                 "{method}{}{}",
-                path.map(|p| format!(" {p}{}", equals.map(|v| format!(" == {v}")).unwrap_or_default())).unwrap_or_default(),
-                contains.map(|c| format!(" contains {c:?}")).unwrap_or_default()
+                path.map(|p| format!(
+                    " {p}{}",
+                    equals.map(|v| format!(" == {v}")).unwrap_or_default()
+                ))
+                .unwrap_or_default(),
+                contains
+                    .map(|c| format!(" contains {c:?}"))
+                    .unwrap_or_default()
             );
             let mut from = cursor;
             if host.wait_for(&mut from, method, path, equals, contains, timeout) {
                 host.out(format!("✓ expect {desc}"));
             } else {
-                host.fail(format!("step {n}: expected {desc} within {}ms", timeout.as_millis()));
+                host.fail(format!(
+                    "step {n}: expected {desc} within {}ms",
+                    timeout.as_millis()
+                ));
             }
         } else if step.get("comment").is_none() {
             host.fail(format!("step {n}: unknown step {step}"));
@@ -512,7 +667,10 @@ fn test(args: &[String]) -> i32 {
     let problems = host.problems.load(Ordering::SeqCst);
     let msgs = host.messages.lock().len();
     if problems == 0 {
-        println!("PASS: {} steps, {msgs} messages from the extension, all valid", steps.len());
+        println!(
+            "PASS: {} steps, {msgs} messages from the extension, all valid",
+            steps.len()
+        );
         0
     } else {
         println!("FAIL: {problems} problem(s); see ✗ lines above");

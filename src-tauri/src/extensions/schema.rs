@@ -40,7 +40,8 @@ pub struct Schema {
 pub fn schema() -> &'static Schema {
     static S: OnceLock<Schema> = OnceLock::new();
     S.get_or_init(|| {
-        let root: Value = serde_json::from_str(SCHEMA_JSON).expect("protocol.schema.json is valid JSON");
+        let root: Value =
+            serde_json::from_str(SCHEMA_JSON).expect("protocol.schema.json is valid JSON");
         let mut methods = HashMap::new();
         for (name, m) in root["x-methods"].as_object().expect("x-methods") {
             let s = |k: &str| m.get(k).and_then(Value::as_str).map(str::to_owned);
@@ -52,7 +53,11 @@ pub fn schema() -> &'static Schema {
                     } else {
                         Direction::ExtensionToHost
                     },
-                    kind: if s("kind").as_deref() == Some("request") { Kind::Request } else { Kind::Notification },
+                    kind: if s("kind").as_deref() == Some("request") {
+                        Kind::Request
+                    } else {
+                        Kind::Notification
+                    },
                     params: s("params").expect("params def"),
                     result: s("result"),
                     capability: s("capability"),
@@ -60,7 +65,12 @@ pub fn schema() -> &'static Schema {
             );
         }
         let protocol_version = root["x-protocolVersion"].as_u64().unwrap_or(1);
-        Schema { root, methods, protocol_version, validators: Mutex::new(HashMap::new()) }
+        Schema {
+            root,
+            methods,
+            protocol_version,
+            validators: Mutex::new(HashMap::new()),
+        }
     })
 }
 
@@ -74,7 +84,9 @@ impl Schema {
             "$defs": self.root["$defs"],
             "$ref": format!("#/$defs/{def}"),
         });
-        let v = Arc::new(jsonschema::validator_for(&doc).unwrap_or_else(|e| panic!("schema def {def}: {e}")));
+        let v = Arc::new(
+            jsonschema::validator_for(&doc).unwrap_or_else(|e| panic!("schema def {def}: {e}")),
+        );
         self.validators.lock().insert(def.to_owned(), v.clone());
         v
     }
@@ -84,16 +96,16 @@ impl Schema {
     pub fn validate(&self, def: &str, value: &Value) -> Result<(), Vec<String>> {
         // `View` is a oneOf; its generic error ("not valid under any schema")
         // is useless, so validate against the concrete view type when we can.
-        if let Some(view) = value.get("view") {
-            if let Some(concrete) = view_def(view) {
-                let mut errs = collect(&self.validator(concrete), view, "/view");
-                if errs.is_empty() {
-                    let mut rest = value.clone();
-                    rest["view"] = json!({"type": "detail", "markdown": ""});
-                    errs = collect(&self.validator(def), &rest, "");
-                }
-                return if errs.is_empty() { Ok(()) } else { Err(errs) };
+        if let Some(view) = value.get("view")
+            && let Some(concrete) = view_def(view)
+        {
+            let mut errs = collect(&self.validator(concrete), view, "/view");
+            if errs.is_empty() {
+                let mut rest = value.clone();
+                rest["view"] = json!({"type": "detail", "markdown": ""});
+                errs = collect(&self.validator(def), &rest, "");
             }
+            return if errs.is_empty() { Ok(()) } else { Err(errs) };
         }
         let errs = collect(&self.validator(def), value, "");
         if errs.is_empty() { Ok(()) } else { Err(errs) }
@@ -114,7 +126,11 @@ fn collect(v: &jsonschema::Validator, value: &Value, prefix: &str) -> Vec<String
         .take(8)
         .map(|e| {
             let path = format!("{prefix}{}", e.instance_path());
-            let path = if path.is_empty() { "/".to_owned() } else { path };
+            let path = if path.is_empty() {
+                "/".to_owned()
+            } else {
+                path
+            };
             format!("at {path}: {e}")
         })
         .collect()

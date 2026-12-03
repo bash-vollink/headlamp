@@ -115,15 +115,22 @@ impl Extension {
 /// Load and fully validate the extension in `dir`.
 pub fn load(dir: &Path, dev: bool) -> Result<Extension, Vec<String>> {
     let path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&path).map_err(|e| vec![format!("cannot read {}: {e}", path.display())])?;
-    let value: Value = serde_json::from_str(&text).map_err(|e| vec![format!("{MANIFEST_FILE} is not valid JSON: {e}")])?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| vec![format!("cannot read {}: {e}", path.display())])?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|e| vec![format!("{MANIFEST_FILE} is not valid JSON: {e}")])?;
     schema().validate("Manifest", &value)?;
-    let manifest: Manifest = serde_json::from_value(value).map_err(|e| vec![format!("{MANIFEST_FILE}: {e}")])?;
+    let manifest: Manifest =
+        serde_json::from_value(value).map_err(|e| vec![format!("{MANIFEST_FILE}: {e}")])?;
     let errors = semantic_errors(&manifest, dir);
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(Extension { manifest, dir: dir.to_path_buf(), dev })
+    Ok(Extension {
+        manifest,
+        dir: dir.to_path_buf(),
+        dev,
+    })
 }
 
 fn semantic_errors(m: &Manifest, dir: &Path) -> Vec<String> {
@@ -152,7 +159,10 @@ fn semantic_errors(m: &Manifest, dir: &Path) -> Vec<String> {
     if m.run.command.contains('/') {
         let p = dir.join(&m.run.command);
         if !p.exists() {
-            errs.push(format!("run.command {:?} not found in the extension folder", m.run.command));
+            errs.push(format!(
+                "run.command {:?} not found in the extension folder",
+                m.run.command
+            ));
         }
     }
     errs
@@ -161,13 +171,17 @@ fn semantic_errors(m: &Manifest, dir: &Path) -> Vec<String> {
 /// Icons that look like file names must exist inside the extension folder.
 pub fn is_icon_file(icon: &str) -> bool {
     let l = icon.to_ascii_lowercase();
-    [".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp"].iter().any(|e| l.ends_with(e))
+    [".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp"]
+        .iter()
+        .any(|e| l.ends_with(e))
 }
 
 fn check_icon(icon: &str, dir: &Path, errs: &mut Vec<String>) {
     if is_icon_file(icon) {
         if icon.starts_with('/') || icon.contains("..") {
-            errs.push(format!("icon {icon:?} must be a relative path inside the extension folder"));
+            errs.push(format!(
+                "icon {icon:?} must be a relative path inside the extension folder"
+            ));
         } else if !dir.join(icon).is_file() {
             errs.push(format!("icon file {icon:?} not found"));
         }

@@ -75,8 +75,7 @@ pub fn run() {
                 Duration::from_secs(config.rescan_interval_secs.max(30)),
             );
             providers::apps::start_background(&apps);
-            let (ext_host, ext_provider) =
-                extensions::init(&handle, config.expanded_dev_paths());
+            let (ext_host, ext_provider) = extensions::init(&handle, config.expanded_dev_paths());
             let registry = Registry::new(vec![apps.clone(), ext_provider]);
             for p in registry.iter() {
                 p.start(&handle);
@@ -102,10 +101,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Headlamp")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<AppState>() {
-                    state.extensions.runtime().stop_all();
-                }
+            if let tauri::RunEvent::Exit = event
+                && let Some(state) = app.try_state::<AppState>()
+            {
+                state.extensions.runtime().stop_all();
             }
         });
 }
@@ -115,7 +114,9 @@ fn extensions_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<
     use tauri::http::{Response, StatusCode, header};
     let found = path.strip_prefix("/ext/").and_then(|rest| {
         let (id, rel) = rest.split_once('/')?;
-        let rel = percent_encoding::percent_decode_str(rel).decode_utf8_lossy().into_owned();
+        let rel = percent_encoding::percent_decode_str(rel)
+            .decode_utf8_lossy()
+            .into_owned();
         app.try_state::<AppState>()?.extensions.icon_bytes(id, &rel)
     });
     match found {
@@ -125,6 +126,9 @@ fn extensions_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(bytes)
             .unwrap(),
-        None => Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .unwrap(),
     }
 }

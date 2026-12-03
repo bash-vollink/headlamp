@@ -42,7 +42,11 @@ pub struct ExtProcess {
 }
 
 impl ExtProcess {
-    pub fn spawn(ext: Arc<Extension>, host: Arc<dyn Host>, path_env: &str) -> Result<Arc<Self>, String> {
+    pub fn spawn(
+        ext: Arc<Extension>,
+        host: Arc<dyn Host>,
+        path_env: &str,
+    ) -> Result<Arc<Self>, String> {
         let run = &ext.manifest.run;
         let program = if run.command.contains('/') {
             ext.dir.join(&run.command)
@@ -59,7 +63,10 @@ impl ExtProcess {
             .env("PATH", path_env)
             .env("HEADLAMP", "1")
             .env("HEADLAMP_EXTENSION_ID", ext.id())
-            .env("HEADLAMP_PROTOCOL_VERSION", schema().protocol_version.to_string())
+            .env(
+                "HEADLAMP_PROTOCOL_VERSION",
+                schema().protocol_version.to_string(),
+            )
             .env("HEADLAMP_SUPPORT_PATH", &support)
             .envs(&run.env)
             .stdin(Stdio::piped())
@@ -67,7 +74,9 @@ impl ExtProcess {
             .stderr(Stdio::piped())
             // Own process group, so stopping also stops anything it spawned.
             .process_group(0);
-        let mut child = cmd.spawn().map_err(|e| format!("couldn't start {}: {e}", program.display()))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("couldn't start {}: {e}", program.display()))?;
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
@@ -138,7 +147,12 @@ impl ExtProcess {
     }
 
     /// Send a request and wait for its response (blocking).
-    pub fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, RpcError> {
+    pub fn request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, RpcError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = channel();
         self.pending.lock().insert(id, (method.to_owned(), tx));
@@ -185,10 +199,15 @@ impl ExtProcess {
         let mut buf = Vec::new();
         loop {
             buf.clear();
-            match (&mut reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf) {
+            match (&mut reader)
+                .take(MAX_LINE as u64 + 1)
+                .read_until(b'\n', &mut buf)
+            {
                 Ok(0) => break,
                 Ok(n) if n > MAX_LINE => {
-                    self.problem(Problem::InvalidMessage(format!("message larger than {MAX_LINE} bytes")));
+                    self.problem(Problem::InvalidMessage(format!(
+                        "message larger than {MAX_LINE} bytes"
+                    )));
                     self.stop();
                     break;
                 }
@@ -213,13 +232,25 @@ impl ExtProcess {
                 let _ = std::fs::create_dir_all(dir);
             }
             // Keep logs small: start over past 2 MB.
-            if std::fs::metadata(&path).map(|m| m.len() > 2 << 20).unwrap_or(false) {
+            if std::fs::metadata(&path)
+                .map(|m| m.len() > 2 << 20)
+                .unwrap_or(false)
+            {
                 let _ = std::fs::rename(&path, path.with_extension("log.1"));
             }
-            std::fs::OpenOptions::new().create(true).append(true).open(path).ok()
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()
         });
         if let Some(f) = file.as_mut() {
-            let _ = writeln!(f, "--- {} started (pid {}) ---", now_stamp(), self.child.lock().id());
+            let _ = writeln!(
+                f,
+                "--- {} started (pid {}) ---",
+                now_stamp(),
+                self.child.lock().id()
+            );
         }
         for line in BufReader::new(stderr).lines() {
             let Ok(line) = line else { break };
@@ -262,7 +293,10 @@ impl ExtProcess {
             None => "closed its stdout".to_owned(),
         };
         for (_, (method, tx)) in self.pending.lock().drain() {
-            let _ = tx.send(Err(RpcError::new(code::INTERNAL, format!("extension {reason} before answering {method}"))));
+            let _ = tx.send(Err(RpcError::new(
+                code::INTERNAL,
+                format!("extension {reason} before answering {method}"),
+            )));
         }
         if !self.stopping.load(Ordering::SeqCst) {
             let tail = self.stderr_tail();
@@ -291,7 +325,9 @@ impl ExtProcess {
             }
             Ok(Incoming::Response { id, result }) => {
                 let Some(n) = id.as_u64() else {
-                    self.problem(Problem::InvalidMessage(format!("response with unknown id {id}")));
+                    self.problem(Problem::InvalidMessage(format!(
+                        "response with unknown id {id}"
+                    )));
                     return;
                 };
                 let Some((method, tx)) = self.pending.lock().remove(&n) else {
@@ -347,20 +383,29 @@ impl ExtProcess {
 
     /// Method exists, goes extension→host, params match the schema, capability declared.
     fn check_incoming(&self, method: &str, params: &Value) -> Result<(), RpcError> {
-        let spec = schema().methods.get(method).filter(|s| s.direction == Direction::ExtensionToHost);
+        let spec = schema()
+            .methods
+            .get(method)
+            .filter(|s| s.direction == Direction::ExtensionToHost);
         let Some(spec) = spec else {
-            return Err(RpcError::new(code::METHOD_NOT_FOUND, format!("unknown method {method:?}")));
+            return Err(RpcError::new(
+                code::METHOD_NOT_FOUND,
+                format!("unknown method {method:?}"),
+            ));
         };
-        schema()
-            .validate(&spec.params, params)
-            .map_err(|errs| RpcError::new(code::INVALID_PARAMS, format!("{method}: {}", errs.join("; "))))?;
-        if let Some(cap) = &spec.capability {
-            if !self.ext.has_capability(cap) {
-                return Err(RpcError::new(
-                    code::CAPABILITY,
-                    format!("{method} needs the \"{cap}\" capability in headlamp.json"),
-                ));
-            }
+        schema().validate(&spec.params, params).map_err(|errs| {
+            RpcError::new(
+                code::INVALID_PARAMS,
+                format!("{method}: {}", errs.join("; ")),
+            )
+        })?;
+        if let Some(cap) = &spec.capability
+            && !self.ext.has_capability(cap)
+        {
+            return Err(RpcError::new(
+                code::CAPABILITY,
+                format!("{method} needs the \"{cap}\" capability in headlamp.json"),
+            ));
         }
         let _ = spec.kind == Kind::Request;
         Ok(())
@@ -370,17 +415,25 @@ impl ExtProcess {
         let Some(def) = schema().methods.get(method).and_then(|s| s.result.clone()) else {
             return Ok(result);
         };
-        schema().validate(&def, &result).map(|_| result).map_err(|errs| {
-            let msg = format!("result of {method}: {}", errs.join("; "));
-            self.problem(Problem::InvalidMessage(msg.clone()));
-            RpcError::new(code::INVALID_PARAMS, msg)
-        })
+        schema()
+            .validate(&def, &result)
+            .map(|_| result)
+            .map_err(|errs| {
+                let msg = format!("result of {method}: {}", errs.join("; "));
+                self.problem(Problem::InvalidMessage(msg.clone()));
+                RpcError::new(code::INVALID_PARAMS, msg)
+            })
     }
 
     fn dispatch(&self, method: &str, p: Value) -> Result<Value, RpcError> {
         let host = &self.host;
         let ext = &self.ext;
-        let s = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let s = |k: &str| {
+            p.get(k)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
         let ok = || Ok(json!({}));
         match method {
             "ui/render" => {
@@ -399,7 +452,11 @@ impl ExtProcess {
                 host.ui(
                     ext,
                     UiEvent::Toast {
-                        style: p.get("style").and_then(Value::as_str).unwrap_or("info").to_owned(),
+                        style: p
+                            .get("style")
+                            .and_then(Value::as_str)
+                            .unwrap_or("info")
+                            .to_owned(),
                         title: s("title"),
                         message: p.get("message").and_then(Value::as_str).map(str::to_owned),
                     },
@@ -410,8 +467,8 @@ impl ExtProcess {
                 host.ui(ext, UiEvent::ClosePanel);
                 ok()
             }
-            "clipboard/copy" | "clipboard/paste" => {
-                host.clipboard(
+            "clipboard/copy" | "clipboard/paste" => host
+                .clipboard(
                     ext,
                     ClipboardRequest {
                         text: s("text"),
@@ -420,18 +477,30 @@ impl ExtProcess {
                         paste: method == "clipboard/paste",
                     },
                 )
-                .map(|_| json!({}))
-            }
-            "open" => host
-                .open(ext, &s("target"), p.get("application").and_then(Value::as_str))
                 .map(|_| json!({})),
-            "storage/get" => host.storage_get(ext, &s("key")).map(|v| json!({"value": v})),
-            "storage/set" => host.storage_set(ext, &s("key"), p["value"].clone()).map(|_| json!({})),
+            "open" => host
+                .open(
+                    ext,
+                    &s("target"),
+                    p.get("application").and_then(Value::as_str),
+                )
+                .map(|_| json!({})),
+            "storage/get" => host
+                .storage_get(ext, &s("key"))
+                .map(|v| json!({"value": v})),
+            "storage/set" => host
+                .storage_set(ext, &s("key"), p["value"].clone())
+                .map(|_| json!({})),
             "storage/delete" => host.storage_delete(ext, &s("key")).map(|_| json!({})),
             "secrets/get" => host.secret_get(ext, &s("key")).map(|v| json!({"value": v})),
-            "secrets/set" => host.secret_set(ext, &s("key"), &s("value")).map(|_| json!({})),
+            "secrets/set" => host
+                .secret_set(ext, &s("key"), &s("value"))
+                .map(|_| json!({})),
             "secrets/delete" => host.secret_delete(ext, &s("key")).map(|_| json!({})),
-            _ => Err(RpcError::new(code::METHOD_NOT_FOUND, format!("unknown method {method:?}"))),
+            _ => Err(RpcError::new(
+                code::METHOD_NOT_FOUND,
+                format!("unknown method {method:?}"),
+            )),
         }
     }
 }

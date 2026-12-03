@@ -32,7 +32,10 @@ use tauri::AppHandle;
 
 /// Load extensions, start the watcher and idle reaper. Returns the GUI host
 /// (managed in AppState) and the provider to register.
-pub fn init(app: &AppHandle, dev_paths: Vec<PathBuf>) -> (Arc<GuiHost>, Arc<provider::ExtensionsProvider>) {
+pub fn init(
+    app: &AppHandle,
+    dev_paths: Vec<PathBuf>,
+) -> (Arc<GuiHost>, Arc<provider::ExtensionsProvider>) {
     // Resolve the login-shell PATH in the background; first spawn waits for it if needed.
     std::thread::spawn(|| {
         crate::platform::shellenv::login_path();
@@ -56,7 +59,10 @@ pub fn init(app: &AppHandle, dev_paths: Vec<PathBuf>) -> (Arc<GuiHost>, Arc<prov
             .filter(|e| paths.iter().any(|p| p.starts_with(&e.dir)))
             .map(|e| e.id().to_owned())
             .collect();
-        log::info!("extensions: files changed ({} paths), reloading", paths.len());
+        log::info!(
+            "extensions: files changed ({} paths), reloading",
+            paths.len()
+        );
         reload(&g, &installed, &dev_paths, &changed);
         g.on_extensions_changed(&changed);
     });

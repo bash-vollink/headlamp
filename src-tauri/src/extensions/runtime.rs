@@ -37,8 +37,10 @@ impl Runtime {
     /// Replace the set of loaded extensions. Processes of removed extensions,
     /// and of those listed in `restart`, are stopped (they restart lazily).
     pub fn set_extensions(&self, list: Vec<Extension>, restart: &[String]) {
-        let new: HashMap<String, Arc<Extension>> =
-            list.into_iter().map(|e| (e.id().to_owned(), Arc::new(e))).collect();
+        let new: HashMap<String, Arc<Extension>> = list
+            .into_iter()
+            .map(|e| (e.id().to_owned(), Arc::new(e)))
+            .collect();
         let stale: Vec<String> = self
             .procs
             .lock()
@@ -71,7 +73,12 @@ impl Runtime {
         if let Some(p) = self.running(id) {
             return Ok(p);
         }
-        let lock = self.starting.lock().entry(id.to_owned()).or_default().clone();
+        let lock = self
+            .starting
+            .lock()
+            .entry(id.to_owned())
+            .or_default()
+            .clone();
         let _g = lock.lock();
         if let Some(p) = self.running(id) {
             return Ok(p);
@@ -79,8 +86,12 @@ impl Runtime {
         let ext = self
             .extension(id)
             .ok_or_else(|| RpcError::new(code::INTERNAL, format!("no extension {id:?}")))?;
-        let proc = ExtProcess::spawn(ext.clone(), self.host.clone(), crate::platform::shellenv::login_path())
-            .map_err(|e| RpcError::new(code::INTERNAL, e))?;
+        let proc = ExtProcess::spawn(
+            ext.clone(),
+            self.host.clone(),
+            crate::platform::shellenv::login_path(),
+        )
+        .map_err(|e| RpcError::new(code::INTERNAL, e))?;
         let params = json!({
             "protocolVersion": schema().protocol_version,
             "hostVersion": env!("CARGO_PKG_VERSION"),
@@ -90,23 +101,33 @@ impl Runtime {
         });
         if let Err(e) = proc.request("initialize", params, INIT_TIMEOUT) {
             proc.stop();
-            return Err(RpcError::new(e.code, format!("initialize failed: {}", e.message)));
+            return Err(RpcError::new(
+                e.code,
+                format!("initialize failed: {}", e.message),
+            ));
         }
         log::info!("extension {id}: started in {:?}", proc.started.elapsed());
         self.procs.lock().insert(id.to_owned(), proc.clone());
         Ok(proc)
     }
 
-    pub fn run_command(&self, id: &str, command: &str, arguments: Option<Value>) -> Result<Value, RpcError> {
+    pub fn run_command(
+        &self,
+        id: &str,
+        command: &str,
+        arguments: Option<Value>,
+    ) -> Result<Value, RpcError> {
         let mut params = json!({ "command": command });
         if let Some(a) = arguments {
             params["arguments"] = a;
         }
-        self.process(id)?.request("command/run", params, COMMAND_TIMEOUT)
+        self.process(id)?
+            .request("command/run", params, COMMAND_TIMEOUT)
     }
 
     pub fn run_action(&self, id: &str, params: Value) -> Result<Value, RpcError> {
-        self.process(id)?.request("action/run", params, ACTION_TIMEOUT)
+        self.process(id)?
+            .request("action/run", params, ACTION_TIMEOUT)
     }
 
     /// Fire-and-forget notification to a running extension (no-op if stopped).
@@ -139,8 +160,12 @@ impl Runtime {
                 loop {
                     std::thread::sleep(Duration::from_secs(5));
                     let Some(rt) = rt.upgrade() else { return };
-                    let procs: Vec<(String, Arc<ExtProcess>)> =
-                        rt.procs.lock().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                    let procs: Vec<(String, Arc<ExtProcess>)> = rt
+                        .procs
+                        .lock()
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
                     for (id, p) in procs {
                         if !p.is_alive() {
                             rt.procs.lock().remove(&id);

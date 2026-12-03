@@ -26,7 +26,11 @@ pub struct RpcError {
 
 impl RpcError {
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), data: None }
+        Self {
+            code,
+            message: message.into(),
+            data: None,
+        }
     }
 }
 
@@ -38,24 +42,51 @@ impl std::fmt::Display for RpcError {
 
 #[derive(Debug)]
 pub enum Incoming {
-    Request { id: Value, method: String, params: Value },
-    Notification { method: String, params: Value },
-    Response { id: Value, result: Result<Value, RpcError> },
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
+    Notification {
+        method: String,
+        params: Value,
+    },
+    Response {
+        id: Value,
+        result: Result<Value, RpcError>,
+    },
 }
 
 /// Parse one line. Envelope problems become `Err((id_if_known, error))`.
 pub fn parse(line: &str) -> Result<Incoming, (Option<Value>, RpcError)> {
-    let v: Value = serde_json::from_str(line)
-        .map_err(|e| (None, RpcError::new(code::PARSE_ERROR, format!("invalid JSON: {e}"))))?;
+    let v: Value = serde_json::from_str(line).map_err(|e| {
+        (
+            None,
+            RpcError::new(code::PARSE_ERROR, format!("invalid JSON: {e}")),
+        )
+    })?;
     let id = v.get("id").cloned();
     if let Err(errs) = super::schema::schema().validate("Message", &v) {
-        return Err((id, RpcError::new(code::INVALID_REQUEST, format!("not a JSON-RPC 2.0 message: {}", errs.join("; ")))));
+        return Err((
+            id,
+            RpcError::new(
+                code::INVALID_REQUEST,
+                format!("not a JSON-RPC 2.0 message: {}", errs.join("; ")),
+            ),
+        ));
     }
     let params = v.get("params").cloned().unwrap_or_else(|| json!({}));
     if let Some(method) = v.get("method").and_then(Value::as_str) {
         return Ok(match id {
-            Some(id) => Incoming::Request { id, method: method.to_owned(), params },
-            None => Incoming::Notification { method: method.to_owned(), params },
+            Some(id) => Incoming::Request {
+                id,
+                method: method.to_owned(),
+                params,
+            },
+            None => Incoming::Notification {
+                method: method.to_owned(),
+                params,
+            },
         });
     }
     let id = id.unwrap_or(Value::Null);
@@ -67,7 +98,10 @@ pub fn parse(line: &str) -> Result<Incoming, (Option<Value>, RpcError)> {
         };
         return Ok(Incoming::Response { id, result: Err(e) });
     }
-    Ok(Incoming::Response { id, result: Ok(v.get("result").cloned().unwrap_or(Value::Null)) })
+    Ok(Incoming::Response {
+        id,
+        result: Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+    })
 }
 
 pub fn request(id: u64, method: &str, params: &Value) -> String {

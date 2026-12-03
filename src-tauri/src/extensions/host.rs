@@ -14,7 +14,11 @@ pub enum UiEvent {
     /// Push a new view on top (Esc pops back).
     Push(Value),
     Pop,
-    Toast { style: String, title: String, message: Option<String> },
+    Toast {
+        style: String,
+        title: String,
+        message: Option<String>,
+    },
     ClosePanel,
 }
 
@@ -38,7 +42,12 @@ pub struct ClipboardRequest {
 pub trait Host: Send + Sync + 'static {
     fn ui(&self, ext: &Extension, event: UiEvent);
     fn clipboard(&self, ext: &Extension, req: ClipboardRequest) -> Result<(), RpcError>;
-    fn open(&self, ext: &Extension, target: &str, application: Option<&str>) -> Result<(), RpcError>;
+    fn open(
+        &self,
+        ext: &Extension,
+        target: &str,
+        application: Option<&str>,
+    ) -> Result<(), RpcError>;
     fn storage_get(&self, ext: &Extension, key: &str) -> Result<Value, RpcError>;
     fn storage_set(&self, ext: &Extension, key: &str, value: Value) -> Result<(), RpcError>;
     fn storage_delete(&self, ext: &Extension, key: &str) -> Result<(), RpcError>;
