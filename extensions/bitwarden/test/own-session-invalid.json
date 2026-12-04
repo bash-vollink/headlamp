@@ -1,9 +1,0 @@
-{
-  "preferences": { "bwPath": "./test/mock-bw/bw", "sessionSource": "provided", "sessionKey": "EXPIRED-KEY" },
-  "steps": [
-    { "comment": "invalid own key → explains how to get a new one, never asks for the master password" },
-    { "run": "search" },
-    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "session-needed" } },
-    { "expect": { "method": "ui/render", "contains": "bw unlock --raw" } }
-  ]
-}

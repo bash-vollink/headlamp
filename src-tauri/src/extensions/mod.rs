@@ -17,11 +17,13 @@ pub mod discovery;
 pub mod gui;
 pub mod harness;
 pub mod host;
+pub mod install;
 pub mod manifest;
 pub mod process;
 pub mod provider;
 pub mod rpc;
 pub mod runtime;
+pub mod scaffold;
 pub mod schema;
 
 use gui::GuiHost;
@@ -44,13 +46,14 @@ pub fn init(
     let rt = Runtime::new(gui.clone());
     gui.set_runtime(rt.clone());
     let installed = discovery::installed_dir();
-    reload(&gui, &installed, &dev_paths, &[]);
+    *DEV_PATHS.write() = dev_paths.clone();
+    reload(&gui, &installed, &[]);
     rt.start_reaper();
 
     let mut roots = vec![installed.clone()];
     roots.extend(dev_paths.iter().cloned());
     let g = gui.clone();
-    discovery::watch(roots, move |paths| {
+    let watcher = discovery::watch(roots, move |paths| {
         // Which loaded extensions do the changed files belong to?
         let changed: Vec<String> = g
             .runtime()
@@ -63,16 +66,47 @@ pub fn init(
             "extensions: files changed ({} paths), reloading",
             paths.len()
         );
-        reload(&g, &installed, &dev_paths, &changed);
+        reload(&g, &installed, &changed);
         g.on_extensions_changed(&changed);
     });
+    let _ = WATCHER.set(watcher);
     let provider = Arc::new(provider::ExtensionsProvider { gui: gui.clone() });
     (gui, provider)
 }
 
-fn reload(gui: &Arc<GuiHost>, installed: &std::path::Path, dev: &[PathBuf], restart: &[String]) {
+/// Dev paths currently loaded (config.json `extension_dev_paths`, changed live by
+/// `set_dev_path`).
+static DEV_PATHS: parking_lot::RwLock<Vec<PathBuf>> = parking_lot::RwLock::new(Vec::new());
+static WATCHER: std::sync::OnceLock<discovery::WatchRoots> = std::sync::OnceLock::new();
+
+/// Replace the loaded dev folders (config.json `extension_dev_paths` changed)
+/// without a restart; new ones are watched too. The caller saves config.
+pub fn set_dev_paths(gui: &Arc<GuiHost>, paths: Vec<PathBuf>) {
+    let added: Vec<PathBuf> = {
+        let mut dev = DEV_PATHS.write();
+        let added = paths.iter().filter(|p| !dev.contains(p)).cloned().collect();
+        *dev = paths;
+        added
+    };
+    if let Some(w) = WATCHER.get() {
+        for p in added {
+            w.add(p);
+        }
+    }
+    reload_now(gui, &[]);
+}
+
+/// Reload everything now (after installing or removing an extension), rather
+/// than waiting for the file watcher.
+pub fn reload_now(gui: &Arc<GuiHost>, restart: &[String]) {
+    reload(gui, &discovery::installed_dir(), restart);
+    gui.on_extensions_changed(restart);
+}
+
+fn reload(gui: &Arc<GuiHost>, installed: &std::path::Path, restart: &[String]) {
     let t = std::time::Instant::now();
-    let (exts, errors) = discovery::discover(installed, dev);
+    let dev = DEV_PATHS.read().clone();
+    let (exts, errors) = discovery::discover(installed, &dev);
     let n = exts.len();
     gui.runtime().set_extensions(exts, restart);
     gui.set_load_errors(errors);

@@ -222,7 +222,7 @@ A clock, a countdown or one-time codes: re-render on a timer while the view is o
 stop when `view/closed` arrives (panel hidden, Esc on the root, another command opened).
 Re-rendering keeps the user's search text and selection. Compute values when an action
 runs, not from what was last shown. Full example: the Bitwarden Authenticator
-(`extensions/bitwarden/index.ts`).
+([`index.ts` in headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/index.ts)).
 
 ```ts
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -272,7 +272,7 @@ For large caches, write files in `ctx.supportPath` (also `HEADLAMP_SUPPORT_PATH`
 
 ## Wrapping a CLI tool
 
-The pattern used by the [Bitwarden extension](../../extensions/bitwarden/bw.ts):
+The pattern used by the [Bitwarden extension](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/bw.ts):
 
 ```ts
 import { spawn } from 'node:child_process'

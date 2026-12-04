@@ -55,7 +55,8 @@ The harness uses the same lookup, so also check the `env` and `preferences` in y
 
 **My changes don't show up.** Dev extensions (`extension_dev_paths`) reload when files
 change. Installed copies don't: reinstall with `headlamp ext install <dir> --force`, or
-install with `--link`. Changes to `config.json` itself need a Headlamp restart.
+install with `--link`. Ones installed from git update with `headlamp ext update <id>` or
+the Update button in Settings, and only see what's pushed. Changes to `config.json` itself need a Headlamp restart.
 
 **Paste only copies.** `clipboard/paste` needs Accessibility permission: System Settings →
 Privacy & Security → Accessibility → enable Headlamp. Without it you get error `-32003`,

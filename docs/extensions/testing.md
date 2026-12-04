@@ -7,6 +7,9 @@ fastest way to develop, and the way agents should check their work.
 headlamp ext validate <dir>...                       # check headlamp.json
 headlamp ext test <dir> [--script <file>] [--verbose] # run it and check every message
 headlamp ext install <dir> [--link] [--force]          # install into the extensions folder
+headlamp ext new <dir> [--name …] [--lang ts|python]   # start from the template (publishing.md)
+headlamp ext install <owner/repo | URL>[#ref] [--only ids | --all]   # install from git
+headlamp ext update <id> | --all;  ext uninstall <id>;  ext list
 ```
 
 `headlamp` is the binary inside the app: `/Applications/Headlamp.app/Contents/MacOS/headlamp`.
@@ -125,15 +128,23 @@ An `expect` looks at all messages the extension sent **since the last step that 
 ## Testing an extension that wraps a tool
 
 Put a fake tool in `test/` and point the path preference at it. The Bitwarden extension's
-[`test/mock-bw/bw`](../../extensions/bitwarden/test/mock-bw/bw) mimics `bw status`,
+[`test/mock-bw/bw`](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/test/mock-bw/bw) mimics `bw status`,
 `unlock`, `list items`, `get totp` and so on. It also fails loudly if the master password
 ever shows up in its arguments. Separate scripts cover separate states:
 
 ```bash
-headlamp ext test extensions/bitwarden                                            # test/harness.json
-headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/not-installed.json
-headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/not-logged-in.json
+headlamp ext test .                                    # test/harness.json
+headlamp ext test . --script test/not-installed.json
+headlamp ext test . --script test/not-logged-in.json
 ```
+
+## Continuous integration
+
+The template's `.github/workflows/test.yml` (from `headlamp ext new`) downloads the
+latest Headlamp release on a macOS runner and runs `ext validate` and `ext test`. Copy
+it into an existing extension repository, adding one `ext test --script` line per extra
+script. [headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden) does this
+with a `scripts/test.sh` that runs every script.
 
 ## Checking failure handling
 

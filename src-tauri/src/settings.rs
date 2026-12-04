@@ -48,6 +48,33 @@ impl SettingsProvider {
                     icon: Some("text:⬆️".into()),
                     kind: "Command",
                 },
+                Item {
+                    id: "ext-install".into(),
+                    title: "Install Extension from Git".into(),
+                    subtitle: Some("GitHub repository or git URL".into()),
+                    keywords: vec![
+                        "extension".into(),
+                        "plugin".into(),
+                        "github".into(),
+                        "add".into(),
+                    ],
+                    icon: Some("text:🧩".into()),
+                    kind: "Command",
+                },
+                Item {
+                    id: "ext-create".into(),
+                    title: "Create Extension".into(),
+                    subtitle: Some("Start a new extension from a template".into()),
+                    keywords: vec![
+                        "extension".into(),
+                        "plugin".into(),
+                        "new".into(),
+                        "scaffold".into(),
+                        "template".into(),
+                    ],
+                    icon: Some("text:🛠️".into()),
+                    kind: "Command",
+                },
             ]),
         })
     }
@@ -63,6 +90,8 @@ impl Provider for SettingsProvider {
     fn activate(&self, app: &AppHandle, item_id: &str) -> ProviderResult<Outcome> {
         if item_id == "updates" {
             crate::updates::install_or_check(app);
+        } else if item_id.starts_with("ext-") {
+            open_page(app, Some(item_id.to_owned()));
         } else {
             open(app);
         }
@@ -597,4 +626,274 @@ fn title_of(state: &AppState, target: &str) -> String {
             found.unwrap_or_else(|| target.to_owned())
         }
     }
+}
+
+// ------------------------------------------------- installing and creating extensions
+
+/// The last repository fetched by `settings_ext_scan`, until it's installed or
+/// replaced (its clone is deleted on drop).
+static FETCHED: parking_lot::Mutex<Option<(u64, crate::extensions::install::Fetched)>> =
+    parking_lot::Mutex::new(None);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    token: u64,
+    url: String,
+    commit: String,
+    candidates: Vec<ScanCandidate>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanCandidate {
+    #[serde(flatten)]
+    candidate: crate::extensions::install::Candidate,
+    /// Installing would replace an extension from somewhere else.
+    conflict: Option<String>,
+}
+
+/// Clone a repository and list the extensions in it (Install from Git…).
+#[tauri::command]
+pub async fn settings_ext_scan(source: String) -> Result<ScanResult, String> {
+    use crate::extensions::install;
+    tauri::async_runtime::spawn_blocking(move || {
+        let src = install::parse_source(source.trim(), None, None)?;
+        let fetched = install::fetch(&src)?;
+        let token = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or_default();
+        let result = ScanResult {
+            token,
+            url: fetched.source.url.clone(),
+            commit: fetched.commit.clone(),
+            candidates: fetched
+                .candidates
+                .iter()
+                .map(|c| ScanCandidate {
+                    conflict: c
+                        .id
+                        .as_deref()
+                        .and_then(|id| install::conflict(id, &fetched.source)),
+                    candidate: c.clone(),
+                })
+                .collect(),
+        };
+        log::info!(
+            "extensions: scanned {} ({} extension(s))",
+            fetched.source.url,
+            fetched.candidates.len()
+        );
+        *FETCHED.lock() = Some((token, fetched));
+        Ok(result)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+pub struct InstallResult {
+    id: String,
+    error: Option<String>,
+}
+
+/// Install the chosen extensions from the scanned repository.
+#[tauri::command]
+pub async fn settings_ext_install(
+    state: State<'_, AppState>,
+    token: u64,
+    ids: Vec<String>,
+    replace: bool,
+) -> Result<Vec<InstallResult>, String> {
+    use crate::extensions::install;
+    let gui = state.extensions.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let fetched = match FETCHED.lock().take() {
+            Some((t, f)) if t == token => f,
+            other => {
+                *FETCHED.lock() = other;
+                return Err("That repository is no longer loaded. Fetch it again.".into());
+            }
+        };
+        let results: Vec<InstallResult> = ids
+            .iter()
+            .map(|id| {
+                let error = match install::conflict(id, &fetched.source).filter(|_| !replace) {
+                    Some(why) => Some(why),
+                    None => fetched.install(id).err(),
+                };
+                if let Some(e) = &error {
+                    log::warn!("extensions: install {id} failed: {e}");
+                } else {
+                    log::info!("extensions: installed {id} from {}", fetched.source.url);
+                }
+                InstallResult {
+                    id: id.clone(),
+                    error,
+                }
+            })
+            .collect();
+        crate::extensions::reload_now(&gui, &ids);
+        Ok(results)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Pull the newest commit of an extension installed from git. Returns a
+/// sentence for the page ("Updated to abc123" / "Already up to date").
+#[tauri::command]
+pub async fn settings_ext_update(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    let gui = state.extensions.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, rec, old) = crate::extensions::install::update(&id)?;
+        let short = |c: &str| c.chars().take(7).collect::<String>();
+        Ok(match old {
+            Some(old) => {
+                log::info!("extensions: updated {id}");
+                crate::extensions::reload_now(&gui, std::slice::from_ref(&id));
+                format!("Updated from {} to {}.", short(&old), short(&rec.commit))
+            }
+            None => format!("Already up to date ({}).", short(&rec.commit)),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Uninstall an installed extension (delete its folder, or its link), or stop
+/// loading a development folder (its files stay).
+#[tauri::command]
+pub async fn settings_ext_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let gui = state.extensions.clone();
+    let ext = gui
+        .runtime()
+        .extensions()
+        .iter()
+        .find(|e| e.id() == id)
+        .cloned()
+        .ok_or_else(|| format!("{id} isn't loaded"))?;
+    if ext.dev {
+        let dir = ext.dir.clone();
+        let before = state.config.read().extension_dev_paths.len();
+        state.config.write().extension_dev_paths.retain(|p| {
+            let p = crate::config::expand_tilde(p);
+            p != dir && std::fs::canonicalize(&p).ok() != std::fs::canonicalize(&dir).ok()
+        });
+        if state.config.read().extension_dev_paths.len() == before {
+            return Err(format!(
+                "{} is inside a development folder listed in config.json (extension_dev_paths); remove it there",
+                dir.display()
+            ));
+        }
+        persist(&app, &state)?;
+        let dev = state.config.read().expanded_dev_paths();
+        crate::extensions::set_dev_paths(&gui, dev);
+        return Ok(());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::extensions::install::uninstall(&id)?;
+        log::info!("extensions: uninstalled {id}");
+        crate::extensions::reload_now(&gui, &[id]);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where Create Extension suggests putting new extensions.
+#[tauri::command]
+pub fn settings_ext_default_parent() -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    for d in ["Code", "Developer", "Projects", "src"] {
+        if std::path::Path::new(&home).join(d).is_dir() {
+            return format!("~/{d}");
+        }
+    }
+    "~".into()
+}
+
+#[derive(Serialize)]
+pub struct Created {
+    dir: String,
+    id: String,
+    note: String,
+}
+
+/// Create Extension…: scaffold into `<parent>/<id>`, then load it as a
+/// development folder (it reloads as the user edits it).
+#[tauri::command]
+pub async fn settings_ext_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+    id: String,
+    lang: String,
+) -> Result<Created, String> {
+    use crate::extensions::scaffold;
+    let lang = scaffold::Lang::parse(&lang).ok_or("Pick TypeScript or Python")?;
+    let id = if id.trim().is_empty() {
+        scaffold::slug(&name)
+    } else {
+        id.trim().to_owned()
+    };
+    if gui_has(&state, &id) {
+        return Err(format!("An extension with the id “{id}” is already loaded"));
+    }
+    let parent_path = crate::config::expand_tilde(parent.trim());
+    if !parent_path.is_dir() {
+        return Err(format!("{} isn't a folder", parent_path.display()));
+    }
+    let dir = parent_path.join(&id);
+    let opts = scaffold::Options {
+        description: format!("{}: a Headlamp extension.", name.trim()),
+        name: name.trim().to_owned(),
+        id: id.clone(),
+        lang,
+        git: true,
+    };
+    let d = dir.clone();
+    let note = tauri::async_runtime::spawn_blocking(move || scaffold::create(&d, &opts))
+        .await
+        .map_err(|e| e.to_string())??;
+    let shown = {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let s = dir.to_string_lossy().into_owned();
+        match s.strip_prefix(&home) {
+            Some(rest) if !home.is_empty() => format!("~{rest}"),
+            _ => s,
+        }
+    };
+    log::info!("extensions: created {id}");
+    state.config.write().extension_dev_paths.push(shown.clone());
+    persist(&app, &state)?;
+    let dev = state.config.read().expanded_dev_paths();
+    crate::extensions::set_dev_paths(&state.extensions, dev);
+    Ok(Created {
+        dir: shown,
+        id,
+        note,
+    })
+}
+
+fn gui_has(state: &AppState, id: &str) -> bool {
+    state
+        .extensions
+        .runtime()
+        .extensions()
+        .iter()
+        .any(|e| e.id() == id)
+}
+
+/// Show a folder in Finder.
+#[tauri::command]
+pub fn settings_reveal(path: String) {
+    let p = crate::config::expand_tilde(&path);
+    let _ = std::process::Command::new("/usr/bin/open").arg(p).spawn();
 }

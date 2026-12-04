@@ -15,7 +15,8 @@ npm run build               # type-check + bundle the UI only
 HEADLAMP_BENCH=30 <binary>  # latency benchmark, prints p50/p95 then exits
 npm run test:ext            # validate + harness-test every extension in the repo
 npm run ext -- test <dir>   # headless extension harness (= `headlamp ext test <dir>`)
-npm run typecheck:ext       # type-check the TS SDK, examples and bitwarden
+npm run ext -- new <dir>    # scaffold an extension; `ext install owner/repo` installs from git
+npm run typecheck:ext       # type-check the TS SDK and examples
 npm run lint                # oxlint for the UI
 ```
 
@@ -75,6 +76,8 @@ src-tauri/
   src/version.rs              version (CARGO_PKG_VERSION) + build number/commit from build.sh env
   src/hotkey.rs               global hotkeys from config (launcher, clipboard, win:*, any command); apply() re-registers live
   src/settings.rs             "Headlamp Settings" item, the Settings window (open_page, Edit menu while focused),
+                              Install from Git / Create Extension pages (settings_ext_* commands; extensions::
+                              set_dev_paths and reload_now apply changes without a restart),
                               settings_* commands (save config.json, apply live)
   src/answers/                inline answers ("answer" provider): calc.rs (expression parser), units.rs
                               (conversions), gazetteer.rs (offline city list, data/cities.tsv.gz from GeoNames),
@@ -98,7 +101,10 @@ src-tauri/
     host.rs                   `trait Host`: what an extension can ask of the host (UI, clipboard, ...)
     gui.rs                    GuiHost: sessions/view stacks → `ext:session` events, prefs, storage, ext_* commands
     provider.rs               ExtensionsProvider: extension commands in the main search
-    harness.rs                `headlamp ext validate|test|install`: HarnessHost records + redacts
+    harness.rs                `headlamp ext validate|test|install|update|uninstall|list|new`: HarnessHost records + redacts
+    install.rs                installs from git: parse owner/repo|URL[#ref], shallow clone (no hooks/prompts),
+                              find manifests (depth 3), staged copy, .headlamp-source.json, update/uninstall
+    scaffold.rs               `ext new` / Create Extension template (TS or Python, test, CI, AGENTS.md); SDK via include_str!
   src/clipboard/              clipboard history provider ("clip"): mod.rs (watcher, catalog, HistoryView),
                               capture.rs (pasteboard read/write, skip rules), store.rs (SQLite, retention, search)
   src/windows/                window management provider ("win"): mod.rs (commands, restore, explainer view),
@@ -112,7 +118,6 @@ extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
   sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py
   examples/                   hello-ts, unicode-py (raw), hello-py-helper; each has test/harness.json
-  bitwarden/                  first real extension (bw CLI), with test/mock-bw
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
 docs/extensions/              agent-oriented extension docs
 scripts/                      build.sh (sign/notarize/install; build number = git commit count),
@@ -194,7 +199,8 @@ pasteboard.
    validates against it at runtime, so a schema change is a behavior change.
 2. Update `extensions/sdk/typescript/protocol.ts` by hand to match, then the SDKs
    (`headlamp.ts`, `headlamp.py`), then `npm run ext:sync-sdk` to copy the TS SDK
-   into examples that vendor it (hello-ts, bitwarden).
+   into examples that vendor it (hello-ts). External extensions (e.g.
+   bash-vollink/headlamp-bitwarden) vendor their own copy; update them too.
 3. Handle it in `process.rs` (incoming dispatch), `host.rs` (trait), `gui.rs` and
    `harness.rs` (both hosts), and the UI (`ipc.ts`, `ExtensionView.tsx`) if visible.
 4. Document it in `docs/extensions/protocol.md`, then run `npm run typecheck:ext`

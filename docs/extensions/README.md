@@ -11,6 +11,7 @@ Start here, in this order:
 | Doc | Read it when |
 | --- | --- |
 | [guide.md](guide.md) | You're writing your first extension (step by step, 10 minutes) |
+| [publishing.md](publishing.md) | You want to start from the template (`headlamp ext new`), share it on GitHub, or install, update and remove extensions from git |
 | [manifest.md](manifest.md) | You need every `headlamp.json` field |
 | [protocol.md](protocol.md) | You need every message, with JSON examples (reference) |
 | [cookbook.md](cookbook.md) | You want a recipe: live search, forms, secrets, clipboard, navigation |
@@ -43,7 +44,7 @@ Raw JSON-RPC needs nothing but a JSON library. To save some typing:
 | [`extensions/examples/hello-ts`](../../extensions/examples/hello-ts) | TypeScript SDK: list with sections, detail, form, storage, a no-view command |
 | [`extensions/examples/unicode-py`](../../extensions/examples/unicode-py) | Plain Python, raw JSON-RPC, no SDK: live search (`filtering: "extension"`) over Unicode character names |
 | [`extensions/examples/hello-py-helper`](../../extensions/examples/hello-py-helper) | Python helper: storage, Keychain secrets, push/pop, errors |
-| [`extensions/bitwarden`](../../extensions/bitwarden) | A real extension: wraps a CLI, unlock form, concealed copies, paste, mock-based tests |
+| [headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden) (own repo) | A real extension: wraps a CLI, unlock form, concealed copies, paste, mock-based tests |
 
 Each has a `test/harness.json` you can copy.
 

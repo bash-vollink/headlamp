@@ -3,6 +3,10 @@
 Goal: a command that lists your recent projects and opens one. Two versions are
 shown: TypeScript with the SDK, and Python without any SDK. Pick one.
 
+In a hurry? `headlamp ext new ~/Code/my-tool` (or **Create Extension** in Headlamp)
+writes a working extension with a test and CI that you edit instead; see
+[publishing.md](publishing.md). This guide builds one by hand so you see every part.
+
 ## 1. Create the folder and manifest
 
 Anywhere you like, e.g. `~/Code/headlamp-projects/`. Create `headlamp.json`:
@@ -148,7 +152,9 @@ To open it with a global hotkey, search "Headlamp Settings" (or press ⌘,), fin
 "Open Project" under Global Hotkeys, press Enter and type the shortcut.
 
 When it's done, install a copy with `headlamp ext install ~/Code/headlamp-projects`,
-or `--link` to symlink it instead.
+or `--link` to symlink it instead. To share it, push the folder to GitHub: anyone can
+then run `headlamp ext install <owner>/<repo>` or use **Settings → Install from Git…**
+([publishing.md](publishing.md)).
 
 ## 5. Next steps
 

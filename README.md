@@ -4,8 +4,9 @@ A fast, personal macOS launcher (Raycast replacement), built with Tauri 2: a
 Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
 
 Status: application search, plus an **extension system**: extensions in any
-language, speaking JSON-RPC over stdio, with list/detail/form views and their own icons. A Bitwarden
-extension (vault search and a live authenticator) is included. Clipboard history, window management and AI chat come
+language, speaking JSON-RPC over stdio, with list/detail/form views and their own icons, installable
+from git repositories. The [Bitwarden extension](https://github.com/bash-vollink/headlamp-bitwarden) (vault search and a live
+authenticator) lives in its own repository. Clipboard history, window management and AI chat come
 later as *providers*; see [AGENTS.md](AGENTS.md).
 
 ## Requirements
@@ -354,7 +355,7 @@ Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensio
 or anywhere listed in `extension_dev_paths` in `config.json` (reloaded on change):
 
 ```json
-{ "extension_dev_paths": ["~/Code/headlamp/extensions/examples/hello-ts", "~/Code/headlamp/extensions/bitwarden"] }
+{ "extension_dev_paths": ["~/Code/headlamp/extensions/examples/hello-ts"] }
 ```
 
 Their commands show up in the main search. In extension views, Enter runs the primary
@@ -364,9 +365,16 @@ action, ⌘K lists all actions and Esc goes back. Each extension gets a
 - Write one: [docs/extensions/](docs/extensions/README.md) (start with the
   [guide](docs/extensions/guide.md), or hand an agent the [prompt](docs/extensions/agent-prompt.md)).
 - Test one without the GUI: `Headlamp.app/Contents/MacOS/headlamp ext test <dir>`.
-- Install one: `headlamp ext install <dir> [--link]`.
-- Bitwarden: see [extensions/bitwarden/README.md](extensions/bitwarden/README.md)
-  (needs `brew install bitwarden-cli` and `bw login`).
+- Install one from git: **Settings → Extensions → Install from Git…**, or
+  `headlamp ext install <owner/repo | git URL>[#ref]` (a repository with several
+  extensions lists them; pick with `--only <id>` or `--all`). Update with the
+  Update button or `headlamp ext update <id> | --all`; remove with `headlamp ext uninstall <id>`.
+- Install a local folder: `headlamp ext install <dir> [--link]`.
+- Start a new one: **Settings → Extensions → Create Extension…**, or
+  `headlamp ext new <dir> [--name "My Tool"] [--lang ts|python]`. It's a working,
+  tested extension with CI; push it to GitHub and it's installable.
+- Bitwarden: `headlamp ext install bash-vollink/headlamp-bitwarden` (needs
+  `brew install bitwarden-cli` and `bw login`; see [its README](https://github.com/bash-vollink/headlamp-bitwarden)).
 
 ## Tests and benchmarks
 

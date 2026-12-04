@@ -1,9 +1,0 @@
-{
-  "preferences": { "bwPath": "./test/mock-bw/bw" },
-  "env": { "MOCK_BW_UNAUTH": "1" },
-  "steps": [
-    { "run": "search" },
-    { "expect": { "method": "ui/render", "path": "/view/title", "equals": "Log in to Bitwarden" } },
-    { "expect": { "method": "ui/render", "contains": "bw login" } }
-  ]
-}

@@ -216,6 +216,10 @@ export interface SettingsExtension {
   icon: string | null
   dir: string
   dev: boolean
+  /** Installed as a symlink to a local folder (`headlamp ext install <dir> --link`). */
+  linked: boolean
+  /** Where it was installed from, if from git. */
+  source: { url: string; gitRef: string | null; folder: string; commit: string; installedAt: number } | null
   capabilities: string[]
   preferences: SettingsPref[]
   commands: { id: string; title: string; subtitle: string | null }[]
@@ -228,6 +232,35 @@ export interface SettingsExtensions {
 export const settingsExtensions = () => invoke<SettingsExtensions>('settings_extensions')
 export const settingsSaveExtensionPrefs = (extId: string, values: Record<string, string | boolean>, clear: string[]) =>
   invoke<void>('settings_save_extension_prefs', { extId, values, clear })
+export interface ScanCandidate {
+  folder: string
+  id: string | null
+  name: string | null
+  version: string | null
+  description: string | null
+  capabilities: string[]
+  commands: string[]
+  errors: string[]
+  installedVersion: string | null
+  conflict: string | null
+}
+export interface ScanResult {
+  token: number
+  url: string
+  commit: string
+  candidates: ScanCandidate[]
+}
+/** Clone a repository (owner/repo, URL, #ref, /tree/<ref>/<path>) and list its extensions. */
+export const settingsExtScan = (source: string) => invoke<ScanResult>('settings_ext_scan', { source })
+export const settingsExtInstall = (token: number, ids: string[], replace: boolean) =>
+  invoke<{ id: string; error: string | null }[]>('settings_ext_install', { token, ids, replace })
+export const settingsExtUpdate = (id: string) => invoke<string>('settings_ext_update', { id })
+/** Uninstall, or stop loading a development folder. */
+export const settingsExtRemove = (id: string) => invoke<void>('settings_ext_remove', { id })
+export const settingsExtDefaultParent = () => invoke<string>('settings_ext_default_parent')
+export const settingsExtCreate = (parent: string, name: string, id: string, lang: 'ts' | 'python') =>
+  invoke<{ dir: string; id: string; note: string }>('settings_ext_create', { parent, name, id, lang })
+export const settingsReveal = (path: string) => invoke<void>('settings_reveal', { path })
 export const onSettingsNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings:navigate', (e) => cb(e.payload))
 export const settingsClose = () => invoke<void>('settings_close')

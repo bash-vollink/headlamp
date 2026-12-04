@@ -5,6 +5,9 @@
 //!                                             run an extension, validate every message, print the transcript
 //!   headlamp ext install <dir> [--link] [--force]
 //!                                             copy (or symlink) into the installed extensions folder
+//!   headlamp ext install <owner/repo | git URL>[#ref] [--path p] [--only ids | --all]
+//!                                             install from a git repository (see install.rs)
+//!   headlamp ext update|uninstall|list, headlamp ext new <dir> (scaffold.rs)
 //!
 //! The harness uses the same runtime/process code as the app, with a `Host`
 //! that records effects instead of performing them (nothing touches your real
@@ -12,6 +15,7 @@
 //! preferences, secrets and password form fields are redacted in the output.
 
 use super::host::{ClipboardRequest, Host, Problem, UiEvent};
+use super::install;
 use super::manifest::{self, Extension};
 use super::rpc::RpcError;
 use super::runtime::Runtime;
@@ -24,9 +28,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage:
+  headlamp ext new <dir> [--name \"My Tool\"] [--id my-tool] [--lang ts|python]
   headlamp ext validate <dir>...
   headlamp ext test <dir> [--script <file.json>] [--verbose]
   headlamp ext install <dir> [--link] [--force]
+  headlamp ext install <owner/repo | git URL>[#ref] [--ref <ref>] [--path <folder>] [--only <id,…> | --all] [--force]
+  headlamp ext update <id>... | --all
+  headlamp ext uninstall <id>...
+  headlamp ext list
 
 test: without --script, uses <dir>/test/harness.json if present, else runs every command once.
 See docs/extensions/testing.md.";
@@ -41,6 +50,10 @@ pub fn cli(args: &[String]) -> i32 {
         "validate" => validate(rest),
         "test" => test(rest),
         "install" => install(rest),
+        "update" => update(rest),
+        "uninstall" => uninstall(rest),
+        "list" => list(rest),
+        "new" => super::scaffold::cli(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             0
@@ -94,13 +107,130 @@ fn validate(args: &[String]) -> i32 {
     if failed > 0 { 1 } else { 0 }
 }
 
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
+}
+
+/// Positional arguments (skipping flags and the values of `--ref/--path/--only/--id/--name/--lang/--script`).
+fn positional(args: &[String]) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for a in args {
+        if skip {
+            skip = false;
+        } else if matches!(
+            a.as_str(),
+            "--ref" | "--path" | "--only" | "--id" | "--name" | "--lang" | "--script"
+        ) {
+            skip = true;
+        } else if !a.starts_with("--") {
+            out.push(a.as_str());
+        }
+    }
+    out
+}
+
+fn short(commit: &str) -> &str {
+    &commit[..12.min(commit.len())]
+}
+
 fn install(args: &[String]) -> i32 {
-    let Some(src) = args.iter().find(|a| !a.starts_with("--")) else {
+    let Some(&src) = positional(args).first() else {
         eprintln!("{USAGE}");
         return 2;
     };
     let link = args.iter().any(|a| a == "--link");
     let force = args.iter().any(|a| a == "--force");
+    if Path::new(src).is_dir() {
+        return install_local(src, link, force);
+    }
+    if link {
+        eprintln!("✗ --link only works with a local folder");
+        return 2;
+    }
+    let source = match install::parse_source(src, flag(args, "--ref"), flag(args, "--path")) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("✗ {e}");
+            return 2;
+        }
+    };
+    println!(
+        "fetching {}{} …",
+        source.url,
+        source
+            .git_ref
+            .as_deref()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default()
+    );
+    let fetched = match install::fetch(&source) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("✗ {e}");
+            return 1;
+        }
+    };
+    for c in fetched.candidates.iter().filter(|c| !c.errors.is_empty()) {
+        eprintln!(
+            "  ! {} ({}): invalid: {}",
+            c.id.as_deref().unwrap_or("?"),
+            if c.folder.is_empty() { "." } else { &c.folder },
+            c.errors.join("; ")
+        );
+    }
+    let valid: Vec<&install::Candidate> = fetched
+        .candidates
+        .iter()
+        .filter(|c| c.errors.is_empty())
+        .collect();
+    let chosen: Vec<String> = if let Some(only) = flag(args, "--only") {
+        only.split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else if valid.len() == 1 || args.iter().any(|a| a == "--all") {
+        valid.iter().filter_map(|c| c.id.clone()).collect()
+    } else {
+        println!("{} extensions in this repository:", valid.len());
+        for c in &valid {
+            println!(
+                "  {:<24} {} {}  ({})",
+                c.id.as_deref().unwrap_or("?"),
+                c.name.as_deref().unwrap_or(""),
+                c.version.as_deref().unwrap_or(""),
+                c.folder
+            );
+        }
+        println!("pick with --only <id>[,<id>…] or install all with --all");
+        return if valid.is_empty() { 1 } else { 2 };
+    };
+    let mut failed = 0;
+    for id in &chosen {
+        if let Some(why) = install::conflict(id, &source).filter(|_| !force) {
+            eprintln!("✗ {why} (use --force to replace it)");
+            failed += 1;
+            continue;
+        }
+        match fetched.install(id) {
+            Ok(dest) => println!(
+                "✓ installed {id} → {} ({})",
+                dest.display(),
+                short(&fetched.commit)
+            ),
+            Err(e) => {
+                eprintln!("✗ {id}: {e}");
+                failed += 1;
+            }
+        }
+    }
+    i32::from(failed > 0)
+}
+
+fn install_local(src: &str, link: bool, force: bool) -> i32 {
     let src = match std::fs::canonicalize(src) {
         Ok(p) => p,
         Err(e) => {
@@ -116,25 +246,23 @@ fn install(args: &[String]) -> i32 {
         }
     };
     let dest = super::discovery::installed_dir().join(ext.id());
-    if dest.exists() || dest.is_symlink() {
-        if !force {
-            eprintln!(
-                "✗ {} already exists (use --force to replace)",
-                dest.display()
-            );
-            return 1;
-        }
+    if (dest.exists() || dest.is_symlink()) && !force {
+        eprintln!(
+            "✗ {} already exists (use --force to replace)",
+            dest.display()
+        );
+        return 1;
+    }
+    let res = if link {
         let _ = if dest.is_symlink() || dest.is_file() {
             std::fs::remove_file(&dest)
         } else {
             std::fs::remove_dir_all(&dest)
         };
-    }
-    let _ = std::fs::create_dir_all(dest.parent().unwrap());
-    let res = if link {
-        std::os::unix::fs::symlink(&src, &dest)
+        let _ = std::fs::create_dir_all(dest.parent().unwrap());
+        std::os::unix::fs::symlink(&src, &dest).map_err(|e| e.to_string())
     } else {
-        copy_dir(&src, &dest)
+        install::install_folder(&src, ext.id(), None).map(|_| ())
     };
     match res {
         Ok(()) => {
@@ -153,22 +281,109 @@ fn install(args: &[String]) -> i32 {
     }
 }
 
-fn copy_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dest)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name == ".git" {
-            continue;
+fn update(args: &[String]) -> i32 {
+    let mut ids: Vec<String> = positional(args).iter().map(|s| (*s).to_owned()).collect();
+    if ids.is_empty() {
+        if !args.iter().any(|a| a == "--all") {
+            eprintln!("{USAGE}");
+            return 2;
         }
-        let (from, to) = (entry.path(), dest.join(&name));
-        if entry.file_type()?.is_dir() {
-            copy_dir(&from, &to)?;
-        } else {
-            std::fs::copy(&from, &to)?;
+        let dir = super::discovery::installed_dir();
+        ids = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| install::source_of(&e.path()).is_some())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        ids.sort();
+        if ids.is_empty() {
+            println!("no extensions installed from git");
+            return 0;
         }
     }
-    Ok(())
+    let mut failed = 0;
+    for id in ids {
+        match install::update(&id) {
+            Ok((_, rec, Some(old))) => {
+                println!("✓ {id}: updated {} → {}", short(&old), short(&rec.commit))
+            }
+            Ok((_, rec, None)) => println!("✓ {id}: up to date ({})", short(&rec.commit)),
+            Err(e) => {
+                eprintln!("✗ {id}: {e}");
+                failed += 1;
+            }
+        }
+    }
+    i32::from(failed > 0)
+}
+
+fn uninstall(args: &[String]) -> i32 {
+    let ids = positional(args);
+    if ids.is_empty() {
+        eprintln!("{USAGE}");
+        return 2;
+    }
+    let mut failed = 0;
+    for id in ids {
+        match install::uninstall(id) {
+            Ok(()) => println!("✓ removed {id}"),
+            Err(e) => {
+                eprintln!("✗ {e}");
+                failed += 1;
+            }
+        }
+    }
+    i32::from(failed > 0)
+}
+
+fn list(_args: &[String]) -> i32 {
+    let dir = super::discovery::installed_dir();
+    let mut rows: Vec<_> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .collect();
+    rows.sort_by_key(|e| e.file_name());
+    println!("installed in {}:", dir.display());
+    for e in rows {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let ver = manifest::load(&p, false)
+            .map(|x| x.manifest.version)
+            .unwrap_or_else(|_| "invalid".into());
+        let from = if p.is_symlink() {
+            format!(
+                "→ {}",
+                std::fs::read_link(&p)
+                    .map(|l| l.display().to_string())
+                    .unwrap_or_default()
+            )
+        } else if let Some(r) = install::source_of(&p) {
+            format!(
+                "{}{}{} @ {}",
+                r.source.url,
+                r.source
+                    .git_ref
+                    .as_deref()
+                    .map(|x| format!("#{x}"))
+                    .unwrap_or_default(),
+                if r.folder.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", r.folder)
+                },
+                short(&r.commit)
+            )
+        } else {
+            "local copy".into()
+        };
+        println!("  {name:<24} {ver:<10} {from}");
+    }
+    0
 }
 
 // ---------------------------------------------------------------- test

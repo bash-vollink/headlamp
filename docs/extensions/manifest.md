@@ -167,7 +167,9 @@ Views, toasts and `panel/close` need no capability.
 ## Installed vs dev extensions
 
 - **Installed**: `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,
-  copied or symlinked by `headlamp ext install <dir> [--link]`.
+  copied or symlinked by `headlamp ext install <dir> [--link]`, or copied from a git
+  repository by `headlamp ext install <owner/repo>` or Settings → Install from Git…
+  (which also writes `.headlamp-source.json` there; see [publishing.md](publishing.md)).
 - **Dev**: any folder listed in `extension_dev_paths` in `config.json` (`~` is expanded).
   It's loaded in place and reloaded when its files change (`node_modules/` and `.git/`
   are ignored). A dev extension with the same id overrides an installed one (the installed copy is

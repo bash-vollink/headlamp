@@ -17,15 +17,19 @@ line. Read these before writing code (paths are relative to the Headlamp repo,
 3. docs/extensions/manifest.md      - every headlamp.json field
 4. docs/extensions/cookbook.md      - recipes: live search, forms, secrets, clipboard, CLI wrapping
 5. docs/extensions/testing.md       - the headless test harness
+   docs/extensions/publishing.md    - the template, and installing from git
 6. extensions/schema/protocol.schema.json - the source of truth; every message is validated against it
 Examples: extensions/examples/hello-ts (TS SDK), extensions/examples/unicode-py
-(raw JSON-RPC), extensions/bitwarden (a real CLI wrapper with mock-based tests).
+(raw JSON-RPC), and https://github.com/bash-vollink/headlamp-bitwarden (a real CLI wrapper with mock-based tests).
 
 Requirements:
-- Create the extension in <FOLDER, e.g. ~/Code/headlamp-extensions/<id>>.
-- Use TypeScript with the SDK (copy extensions/sdk/typescript/{headlamp,protocol}.ts into
-  lib/, run with `node index.ts`, no build step) unless I said otherwise. Python with
-  extensions/sdk/python/headlamp.py, or raw JSON-RPC in any language, is also fine.
+- Create the extension in <FOLDER, e.g. ~/Code/<id>> by running
+  `headlamp ext new <FOLDER> --name "<Name>"` (add `--lang python` for Python), then
+  replace the template's example commands, code, test and icon with the real ones.
+  The template is TypeScript with the vendored SDK (`node index.ts`, no build step).
+  Raw JSON-RPC in any language is also fine.
+- Commit everything it needs to run: installing from git copies the repository and
+  never runs `npm install` or any other script.
 - Never print anything but protocol messages to stdout. Log to stderr.
 - Declare every capability you use (clipboard, paste, open, storage, secrets).
 - Give the extension an icon, and commands their own icons where it helps: draw simple
@@ -48,7 +52,8 @@ Done means:
   Headlamp repo.)
 - A short README.md in the extension says what it does, its preferences, and anything
   I need to install or allow.
-Then tell me how to load it: add the folder to "extension_dev_paths" in
-~/Library/Application Support/dev.headlamp.launcher/config.json and restart Headlamp,
-or run `headlamp ext install <dir>`.
+- Everything is committed in the extension's git repository (the template created it).
+Then tell me how to load it: `headlamp ext install <dir> --link` (reloads as I edit), and
+once I push it to GitHub, `headlamp ext install <owner>/<repo>` or Settings → Install
+from Git….
 ````

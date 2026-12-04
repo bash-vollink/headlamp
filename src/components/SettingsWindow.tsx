@@ -12,8 +12,8 @@ import { Icon } from './Icon'
 import { key } from '../lib/keymap'
 
 type ListTab = 'hotkeys' | 'shortcuts' | 'hyper' | 'answers'
-/** A list page, or `ext:<extension id>`. */
-type Page = ListTab | `ext:${string}`
+/** A list page, `ext:<extension id>`, or one of the extension tools. */
+type Page = ListTab | `ext:${string}` | 'ext-install' | 'ext-create'
 const LIST_PAGES: [ListTab, string, string][] = [
   ['hotkeys', 'Global Hotkeys', '⌨️'],
   ['shortcuts', 'Keyboard Shortcuts', '⌘'],
@@ -479,6 +479,14 @@ export function SettingsWindow() {
           </button>
         ))}
         {exts && exts.extensions.length === 0 && <div className="side-empty">No extensions installed</div>}
+        <button className={`side-item${page === 'ext-install' ? ' on' : ''}`} onClick={() => setPage('ext-install')}>
+          <span className="side-icon">⬇︎</span>
+          Install from Git…
+        </button>
+        <button className={`side-item${page === 'ext-create' ? ' on' : ''}`} onClick={() => setPage('ext-create')}>
+          <span className="side-icon">＋</span>
+          Create Extension…
+        </button>
         <div className="side-spacer" />
         {version && (
           <div className="side-version">
@@ -497,9 +505,31 @@ export function SettingsWindow() {
       <main className="settings-main">
         {/* The overlay title bar has no native drag area: this strip is it. */}
         <div className="main-drag" data-tauri-drag-region />
-        {page.startsWith('ext:') ? (
+        {page === 'ext-install' ? (
+          <InstallPage
+            onInstalled={(id) => {
+              reloadExts()
+              setPage(`ext:${id}`)
+            }}
+          />
+        ) : page === 'ext-create' ? (
+          <CreatePage
+            onCreated={(id) => {
+              reloadExts()
+              setPage(`ext:${id}`)
+            }}
+          />
+        ) : page.startsWith('ext:') ? (
           ext ? (
-            <ExtensionPage key={ext.id} ext={ext} onSaved={reloadExts} />
+            <ExtensionPage
+              key={ext.id}
+              ext={ext}
+              onSaved={reloadExts}
+              onRemoved={() => {
+                reloadExts()
+                setPage('ext-install')
+              }}
+            />
           ) : (
             <div className="empty">Extension not loaded</div>
           )
@@ -515,7 +545,7 @@ export function SettingsWindow() {
 
 type PrefValue = string | boolean
 
-function ExtensionPage({ ext, onSaved }: { ext: ipc.SettingsExtension; onSaved: () => void }) {
+function ExtensionPage({ ext, onSaved, onRemoved }: { ext: ipc.SettingsExtension; onSaved: () => void; onRemoved: () => void }) {
   const initial = useMemo(() => {
     const v: Record<string, PrefValue> = {}
     for (const p of ext.preferences) {
@@ -559,10 +589,12 @@ function ExtensionPage({ ext, onSaved }: { ext: ipc.SettingsExtension; onSaved: 
           <h1 className="page-title">{ext.name}</h1>
           <div className="muted">
             v{ext.version}
-            {ext.author && ` · ${ext.author}`} · {ext.dev ? 'development folder' : 'installed'} · <span className="mono">{ext.dir}</span>
+            {ext.author && ` · ${ext.author}`} · {ext.dev ? 'development folder' : ext.linked ? 'linked folder' : 'installed'} ·{' '}
+            <span className="mono">{ext.dir}</span>
           </div>
         </div>
       </div>
+      <SourceBar ext={ext} onChanged={onSaved} onRemoved={onRemoved} />
       {ext.description && <p className="ext-desc">{ext.description}</p>}
       {ext.missing.length > 0 && <div className="settings-note error">Needs: {ext.missing.join(', ')}</div>}
 
@@ -617,6 +649,376 @@ function ExtensionPage({ ext, onSaved }: { ext: ipc.SettingsExtension; onSaved: 
           <div className="muted">{ext.capabilities.join(', ')}</div>
         </section>
       )}
+    </div>
+  )
+}
+
+/** Where the extension came from, with Update and Uninstall/Remove. */
+function SourceBar({ ext, onChanged, onRemoved }: { ext: ipc.SettingsExtension; onChanged: () => void; onRemoved: () => void }) {
+  const [busy, setBusy] = useState<'update' | 'remove' | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
+  const src = ext.source
+  const removeLabel = ext.dev ? 'Stop Loading' : 'Uninstall'
+  const removeHint = ext.dev
+    ? 'Stops loading this development folder. Its files stay where they are.'
+    : ext.linked
+      ? 'Removes the link. The folder it points to stays.'
+      : 'Deletes the installed copy.'
+
+  const update = async () => {
+    setBusy('update')
+    setMessage(null)
+    try {
+      setMessage({ error: false, text: await ipc.settingsExtUpdate(ext.id) })
+      onChanged()
+    } catch (e) {
+      setMessage({ error: true, text: String(e) })
+    } finally {
+      setBusy(null)
+    }
+  }
+  const remove = async () => {
+    if (!confirming) return setConfirming(true)
+    setBusy('remove')
+    try {
+      await ipc.settingsExtRemove(ext.id)
+      onRemoved()
+    } catch (e) {
+      setMessage({ error: true, text: String(e) })
+      setBusy(null)
+      setConfirming(false)
+    }
+  }
+
+  return (
+    <section className="card source-bar">
+      <div className="source-row">
+        <div className="source-text">
+          {src ? (
+            <>
+              From <span className="mono">{src.url}</span>
+              {src.gitRef && <span className="mono">#{src.gitRef}</span>}
+              {src.folder && <span className="muted"> ({src.folder})</span>}
+              <span className="muted"> · commit {src.commit.slice(0, 7)}</span>
+            </>
+          ) : ext.dev ? (
+            <span className="muted">Loaded from a development folder; it reloads when you save.</span>
+          ) : ext.linked ? (
+            <span className="muted">Linked to a local folder; it reloads when you save.</span>
+          ) : (
+            <span className="muted">Installed from a local folder.</span>
+          )}
+        </div>
+        <div className="source-actions">
+          {ext.dev && (
+            <button className="btn" onClick={() => void ipc.settingsReveal(ext.dir)}>
+              Show in Finder
+            </button>
+          )}
+          {src && (
+            <button className="btn" onClick={() => void update()} disabled={busy !== null}>
+              {busy === 'update' ? 'Updating…' : 'Update'}
+            </button>
+          )}
+          <button
+            className={`btn${confirming ? ' danger' : ''}`}
+            onClick={() => void remove()}
+            onBlur={() => setConfirming(false)}
+            disabled={busy !== null}
+            title={removeHint}
+          >
+            {busy === 'remove' ? 'Removing…' : confirming ? `Click to ${removeLabel.toLowerCase()}` : removeLabel}
+          </button>
+        </div>
+      </div>
+      {confirming && <div className="muted source-hint">{removeHint}</div>}
+      {message && <div className={message.error ? 'form-error' : 'muted'}>{message.text}</div>}
+    </section>
+  )
+}
+
+/** Install from Git…: fetch a repository, pick its extensions, install. */
+function InstallPage({ onInstalled }: { onInstalled: (id: string) => void }) {
+  const [source, setSource] = useState('')
+  const [scan, setScan] = useState<ipc.ScanResult | null>(null)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [busy, setBusy] = useState<'scan' | 'install' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [results, setResults] = useState<{ id: string; error: string | null }[] | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => inputRef.current?.focus(), [])
+
+  const valid = (scan?.candidates ?? []).filter((c) => c.errors.length === 0 && c.id)
+  const fetchRepo = async () => {
+    if (!source.trim()) return
+    setBusy('scan')
+    setError(null)
+    setScan(null)
+    setResults(null)
+    try {
+      const r = await ipc.settingsExtScan(source)
+      setScan(r)
+      const ok = r.candidates.filter((c) => c.errors.length === 0 && c.id && !c.conflict)
+      // One extension: pick it. Several: let the user choose.
+      setChosen(ok.length === 1 ? [ok[0].id!] : [])
+      if (r.candidates.length === 0) setError('No extensions (headlamp.json) found in that repository.')
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const install = async () => {
+    if (!scan || chosen.length === 0) return
+    setBusy('install')
+    setError(null)
+    try {
+      const replace = chosen.some((id) => scan.candidates.find((c) => c.id === id)?.conflict)
+      const r = await ipc.settingsExtInstall(scan.token, chosen, replace)
+      setResults(r)
+      setScan(null)
+      const ok = r.filter((x) => !x.error)
+      if (ok.length > 0 && ok.length === r.length) onInstalled(ok[0].id)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="settings-page scroll">
+      <h1 className="page-title">Install from Git</h1>
+      <p className="ext-desc">
+        Enter a GitHub repository (<span className="mono">owner/repo</span>) or any git URL. Add{' '}
+        <span className="mono">#tag</span> for a branch, tag or commit, or paste a{' '}
+        <span className="mono">…/tree/main/folder</span> link to look in one folder. Repositories with several
+        extensions let you pick which to install.
+      </p>
+      <form
+        className="install-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void fetchRepo()
+        }}
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={source}
+          placeholder="owner/repo or https://github.com/owner/repo"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => setSource(e.target.value)}
+        />
+        <button type="submit" className="btn primary" disabled={!source.trim() || busy !== null}>
+          {busy === 'scan' ? 'Fetching…' : 'Fetch'}
+        </button>
+      </form>
+      {error && <div className="settings-note error">{error}</div>}
+      {results && (
+        <section className="card">
+          {results.map((r) => (
+            <div key={r.id} className={r.error ? 'form-error' : 'muted'}>
+              {r.error ? `✗ ${r.id}: ${r.error}` : `✓ Installed ${r.id}`}
+            </div>
+          ))}
+        </section>
+      )}
+      {scan && scan.candidates.length > 0 && (
+        <section className="card">
+          <h2>
+            {scan.candidates.length === 1 ? 'Extension' : `${scan.candidates.length} extensions`} in{' '}
+            <span className="mono">{scan.url}</span> <span className="muted">({scan.commit.slice(0, 7)})</span>
+          </h2>
+          {scan.candidates.map((c) => {
+            const ok = c.errors.length === 0 && !!c.id
+            const on = !!c.id && chosen.includes(c.id)
+            return (
+              <label key={c.folder || '.'} className={`candidate${ok ? '' : ' invalid'}`}>
+                <input
+                  type="checkbox"
+                  disabled={!ok}
+                  checked={on}
+                  onChange={(e) =>
+                    setChosen((old) => (e.target.checked ? [...old, c.id!] : old.filter((x) => x !== c.id)))
+                  }
+                />
+                <span className="candidate-body">
+                  <span>
+                    <strong>{c.name ?? c.id ?? c.folder}</strong>
+                    <span className="muted">
+                      {' '}
+                      {c.version && `v${c.version}`} {c.folder && `· ${c.folder}`}
+                    </span>
+                  </span>
+                  {c.description && <span className="muted">{c.description}</span>}
+                  {ok && (
+                    <span className="muted small">
+                      Commands: {c.commands.join(', ') || 'none'}
+                      {c.capabilities.length > 0 && ` · Permissions: ${c.capabilities.join(', ')}`}
+                    </span>
+                  )}
+                  {c.installedVersion && !c.conflict && (
+                    <span className="muted small">Installed: v{c.installedVersion}; installing again updates it.</span>
+                  )}
+                  {c.conflict && <span className="warn small">{c.conflict}. Installing replaces it.</span>}
+                  {!ok && <span className="form-error small">Can't install: {c.errors.join('; ')}</span>}
+                </span>
+              </label>
+            )
+          })}
+          <div className="form-row-actions">
+            <span className="muted small">Extensions run as programs on your Mac. Install only ones you trust.</span>
+            {valid.length > 1 && (
+              <button
+                className="btn"
+                onClick={() => setChosen(chosen.length === valid.length ? [] : valid.map((c) => c.id!))}
+              >
+                {chosen.length === valid.length ? 'Select None' : 'Select All'}
+              </button>
+            )}
+            <button className="btn primary" disabled={chosen.length === 0 || busy !== null} onClick={() => void install()}>
+              {busy === 'install' ? 'Installing…' : chosen.length > 1 ? `Install ${chosen.length}` : 'Install'}
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+/** "My Cool Tool" → "my-cool-tool" (matches scaffold::slug). */
+function slug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+    .replace(/-+$/, '')
+}
+
+/** Create Extension…: scaffold a working extension and load it as a dev folder. */
+function CreatePage({ onCreated }: { onCreated: (id: string) => void }) {
+  const [name, setName] = useState('')
+  const [id, setId] = useState('')
+  const [lang, setLang] = useState<'ts' | 'python'>('ts')
+  const [parent, setParent] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [created, setCreated] = useState<{ dir: string; id: string; note: string } | null>(null)
+  useEffect(() => {
+    void ipc.settingsExtDefaultParent().then(setParent, () => setParent('~'))
+  }, [])
+  const effectiveId = id.trim() || slug(name)
+
+  const create = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      setCreated(await ipc.settingsExtCreate(parent, name, effectiveId, lang))
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (created) {
+    return (
+      <div className="settings-page scroll">
+        <h1 className="page-title">Extension created</h1>
+        <p className="ext-desc">
+          <span className="mono">{created.dir}</span> is loaded now, and Headlamp reloads it whenever you save. Its
+          commands are in the search.{created.note && ` (${created.note[0].toUpperCase()}${created.note.slice(1)}.)`}
+        </p>
+        <section className="card">
+          <h2>Next</h2>
+          <ol className="steps">
+            <li>
+              Edit <span className="mono">headlamp.json</span> and <span className="mono">{lang === 'ts' ? 'index.ts' : 'main.py'}</span>.
+              The README and AGENTS.md link to the extension docs; an AI agent can work from AGENTS.md.
+            </li>
+            <li>
+              Run its test: <span className="mono">headlamp ext test {created.dir}</span>
+            </li>
+            <li>
+              Push it to GitHub. Anyone can then install it with Install from Git, and its CI runs the test on every push.
+            </li>
+          </ol>
+          <div className="form-row-actions">
+            <button className="btn" onClick={() => void ipc.settingsReveal(created.dir)}>
+              Show in Finder
+            </button>
+            <button className="btn primary" onClick={() => onCreated(created.id)}>
+              Open Its Settings
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  }
+
+  return (
+    <div className="settings-page scroll">
+      <h1 className="page-title">Create Extension</h1>
+      <p className="ext-desc">
+        Makes a small working extension (a list with actions, a detail view, a preference and a no-view command) with
+        a test, CI and docs links, in a new git repository. Edit it, push it, and it's installable from git.
+      </p>
+      <section className="card">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void create()
+          }}
+        >
+          <label className="pref">
+            <span className="pref-title">Name</span>
+            <span className="pref-input">
+              <input type="text" value={name} autoFocus placeholder="My Tool" onChange={(e) => setName(e.target.value)} />
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Id</span>
+            <span className="pref-input">
+              <input
+                type="text"
+                value={id}
+                placeholder={slug(name) || 'my-tool'}
+                spellCheck={false}
+                onChange={(e) => setId(e.target.value)}
+              />
+              <span className="field-info">Lowercase letters, digits and dashes. Also the folder name.</span>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Language</span>
+            <span className="pref-input">
+              <select value={lang} onChange={(e) => setLang(e.target.value as 'ts' | 'python')}>
+                <option value="ts">TypeScript (Node 22.18+, no build step)</option>
+                <option value="python">Python 3</option>
+              </select>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Create in</span>
+            <span className="pref-input">
+              <input type="text" value={parent} spellCheck={false} onChange={(e) => setParent(e.target.value)} />
+              <span className="field-info">
+                The extension goes in <span className="mono">{`${parent.replace(/\/+$/, '')}/${effectiveId || '…'}`}</span>
+              </span>
+            </span>
+          </label>
+          <div className="form-row-actions">
+            {error && <span className="form-error">{error}</span>}
+            <button type="submit" className="btn primary" disabled={!name.trim() || !effectiveId || !parent.trim() || busy}>
+              {busy ? 'Creating…' : 'Create'}
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   )
 }

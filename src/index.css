@@ -1066,3 +1066,99 @@ html.settings-html #root {
   font: inherit;
   cursor: pointer;
 }
+
+/* ---------- extension install / create ---------- */
+
+.source-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.source-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.source-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+.source-hint {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.btn.danger {
+  background: rgba(255, 90, 80, 0.25);
+  border-color: rgba(255, 90, 80, 0.6);
+}
+
+.install-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.install-form input {
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.candidate {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.candidate:first-of-type {
+  border-top: 0;
+}
+
+.candidate input {
+  margin-top: 3px;
+}
+
+.candidate.invalid {
+  opacity: 0.7;
+}
+
+.candidate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.small {
+  font-size: 11px;
+}
+
+.warn {
+  color: var(--accent);
+}
+
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+  font-size: 13px;
+}
