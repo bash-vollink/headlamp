@@ -11,7 +11,14 @@ import { Footer } from './Footer'
 import { Icon } from './Icon'
 import { key } from '../lib/keymap'
 
-type Tab = 'hotkeys' | 'shortcuts'
+type Tab = 'hotkeys' | 'shortcuts' | 'answers'
+const TABS: [Tab, string][] = [
+  ['hotkeys', 'Global Hotkeys'],
+  ['shortcuts', 'Keyboard Shortcuts'],
+  ['answers', 'Answers'],
+]
+
+type AnswerOption = 'distanceUnit' | 'onlineFallback' | 'driving'
 
 type Row =
   | { type: 'command'; id: string; title: string; subtitle: string | null; icon: string | null; value: string | null; section: string }
@@ -26,6 +33,7 @@ type Row =
       defaultValue: Shortcut | null
       section: string
     }
+  | { type: 'option'; id: AnswerOption; title: string; subtitle: string | null; value: string; section: string }
 
 const REMOVE: Shortcut = { key: 'backspace', modifiers: ['ctrl'] }
 const RESET: Shortcut = { key: 'backspace', modifiers: ['cmd'] }
@@ -59,6 +67,35 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
         value: c.hotkey,
         section: c.id === 'launcher' ? 'Launcher' : c.kind === 'Application' ? 'Applications' : 'Commands',
       }))
+    }
+    if (tab === 'answers') {
+      const a = data.answers
+      return [
+        {
+          type: 'option' as const,
+          id: 'distanceUnit' as const,
+          title: 'Distance unit',
+          subtitle: 'For "Houston TX to Baton Rouge LA distance" (add "km" or "miles" to override once)',
+          value: a.distanceUnit === 'km' ? 'Kilometers' : 'Miles',
+          section: 'Distances',
+        },
+        {
+          type: 'option' as const,
+          id: 'onlineFallback' as const,
+          title: 'Look up unknown places online',
+          subtitle: 'Places outside the built-in list of 70,000 cities are sent to photon.komoot.io',
+          value: a.onlineFallback ? 'On' : 'Off',
+          section: 'Distances',
+        },
+        {
+          type: 'option' as const,
+          id: 'driving' as const,
+          title: 'Show driving distance',
+          subtitle: 'Sends both places\' coordinates to routing.openstreetmap.de',
+          value: a.driving ? 'On' : 'Off',
+          section: 'Distances',
+        },
+      ]
     }
     const keys: Row[] = data.keymap.map((k) => ({
       type: 'key' as const,
@@ -97,6 +134,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
 
   const save = useCallback(
     async (row: Row, op: { set: string | Shortcut | null } | { reset: true }) => {
+      if (row.type === 'option') return
       try {
         if (row.type === 'command') {
           await ipc.settingsSetHotkey(row.id, 'set' in op ? (op.set as string | null) : null)
@@ -116,10 +154,27 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
     [reload],
   )
 
+  const toggleOption = useCallback(
+    async (id: AnswerOption) => {
+      if (!data) return
+      const a = { ...data.answers }
+      if (id === 'distanceUnit') a.distanceUnit = a.distanceUnit === 'km' ? 'mi' : 'km'
+      else a[id] = !a[id]
+      try {
+        await ipc.settingsSetAnswers(a)
+        setMessage(null)
+      } catch (e) {
+        setMessage({ error: true, text: String(e) })
+      }
+      reload()
+    },
+    [data, reload],
+  )
+
   // While recording, every key goes to the recorder (capture phase, before
   // anything else sees it). Global hotkeys are paused so pressing one records it.
   useEffect(() => {
-    if (!recording || !current) return
+    if (!recording || !current || current.type === 'option') return
     const row = current
     const mode = row.type === 'command' ? 'global' : 'local'
     if (mode === 'global') void ipc.hotkeysSuspend(true)
@@ -156,17 +211,20 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
       if (n) setSelected((sel - 1 + n) % n)
     } else if (matchesShortcut(e, SWITCH_TAB)) {
       e.preventDefault()
-      setTab((t) => (t === 'hotkeys' ? 'shortcuts' : 'hotkeys'))
+      setTab((t) => TABS[(TABS.findIndex(([id]) => id === t) + 1) % TABS.length][0])
       setSelected(0)
       setMessage(null)
+    } else if (e.key === 'Enter' && current?.type === 'option') {
+      e.preventDefault()
+      void toggleOption(current.id)
     } else if (e.key === 'Enter' && current) {
       e.preventDefault()
       setMessage({ error: false, text: 'Press the new shortcut. Esc cancels, ⌫ removes it.' })
       setRecording(current.id)
-    } else if (matchesShortcut(e, REMOVE) && current) {
+    } else if (matchesShortcut(e, REMOVE) && current && current.type !== 'option') {
       e.preventDefault()
       void save(current, { set: null })
-    } else if (matchesShortcut(e, RESET) && current && current.type !== 'command') {
+    } else if (matchesShortcut(e, RESET) && current && (current.type === 'key' || current.type === 'action')) {
       e.preventDefault()
       void save(current, { reset: true })
     } else if (e.key === 'Escape') {
@@ -186,7 +244,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
         </button>
         <span className="view-title">Settings</span>
         <span className="tabs">
-          {(['hotkeys', 'shortcuts'] as Tab[]).map((t) => (
+          {TABS.map(([t, label]) => (
             <button
               key={t}
               className={`tab${tab === t ? ' on' : ''}`}
@@ -196,7 +254,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
                 setMessage(null)
               }}
             >
-              {t === 'hotkeys' ? 'Global Hotkeys' : 'Keyboard Shortcuts'}
+              {label}
             </button>
           ))}
         </span>
@@ -205,7 +263,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
         ref={inputRef}
         className="search search-small"
         value={query}
-        placeholder={tab === 'hotkeys' ? 'Search commands and apps…' : 'Search shortcuts…'}
+        placeholder={tab === 'hotkeys' ? 'Search commands and apps…' : tab === 'answers' ? 'Search options…' : 'Search shortcuts…'}
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="off"
@@ -221,6 +279,12 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
         </div>
       )}
       {message && <div className={`settings-note${message.error ? ' error' : ''}`}>{message.text}</div>}
+      {tab === 'answers' && !query && (
+        <div className="settings-note">
+          Distances are straight-line and computed on this Mac from a built-in list of cities (GeoNames, CC BY 4.0). Nothing is sent
+          anywhere unless you turn on an online option.
+        </div>
+      )}
       {tab === 'shortcuts' && !query && (
         <div className="settings-note">
           Extension and feature actions appear here after you've seen them once. Arrows, Enter and Esc are fixed.
@@ -238,14 +302,15 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
               onClick={() => {
                 if (recording) return
                 setSelected(i)
-                setRecording(r.id)
+                if (r.type === 'option') void toggleOption(r.id)
+                else setRecording(r.id)
               }}
             >
               {r.type === 'command' && <Icon src={r.icon} size={24} />}
               <span className="title">{r.title}</span>
-              {r.subtitle && r.type === 'command' && <span className="subtitle">{r.subtitle}</span>}
+              {r.subtitle && (r.type === 'command' || r.type === 'option') && <span className="subtitle">{r.subtitle}</span>}
               <span className="accessories">
-                {r.type !== 'command' && !r.isDefault && <span className="tag">Custom</span>}
+                {(r.type === 'key' || r.type === 'action') && !r.isDefault && <span className="tag">Custom</span>}
                 <ShortcutCell row={r} recording={recording === r.id && i === sel} />
               </span>
             </div>
@@ -256,7 +321,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
       <Footer
         left="Headlamp Settings"
         toast={toast}
-        primary={recording ? undefined : 'Record'}
+        primary={recording ? undefined : current?.type === 'option' ? 'Change' : 'Record'}
         extra={
           recording ? (
             <>
@@ -264,13 +329,17 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
             </>
           ) : (
             <>
-              <span className="hint-label">Remove</span> <kbd>⌃⌫</kbd>
+              {tab !== 'answers' && (
+                <>
+                  <span className="hint-label">Remove</span> <kbd>⌃⌫</kbd>
+                </>
+              )}
               {tab === 'shortcuts' && (
                 <>
                   <span className="sep" /> <span className="hint-label">Reset</span> <kbd>⌘⌫</kbd>
                 </>
               )}
-              <span className="sep" /> <span className="hint-label">Switch tab</span> <kbd>⇥</kbd>
+              {tab !== 'answers' && <span className="sep" />} <span className="hint-label">Switch tab</span> <kbd>⇥</kbd>
               <span className="sep" />
             </>
           )
@@ -282,6 +351,7 @@ export function SettingsView(props: { onClose: () => void; toast: ToastEvent | n
 
 function ShortcutCell({ row, recording }: { row: Row; recording: boolean }) {
   if (recording) return <span className="kbd-cell recording">Press keys…</span>
+  if (row.type === 'option') return <span className="kbd-cell">{row.value}</span>
   if (row.type === 'command') {
     return row.value ? <span className="kbd-cell">{formatGlobal(row.value)}</span> : <span className="kbd-cell empty-cell">Record Hotkey</span>
   }

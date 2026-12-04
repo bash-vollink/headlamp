@@ -102,6 +102,15 @@ pub struct SettingsData {
     hotkey_errors: Vec<(String, String)>,
     /// Set when HEADLAMP_HOTKEY overrides config (dev builds).
     env_override: Option<String>,
+    answers: AnswersSettings,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswersSettings {
+    distance_unit: String,
+    online_fallback: bool,
+    driving: bool,
 }
 
 fn data(state: &AppState) -> SettingsData {
@@ -167,6 +176,11 @@ fn data(state: &AppState) -> SettingsData {
         actions,
         hotkey_errors: Vec::new(),
         env_override: std::env::var("HEADLAMP_HOTKEY").ok(),
+        answers: AnswersSettings {
+            distance_unit: cfg.answers.distance_unit.clone(),
+            online_fallback: cfg.answers.online_fallback,
+            driving: cfg.answers.driving,
+        },
     }
 }
 
@@ -301,6 +315,29 @@ pub fn settings_set_action_shortcut(
         cfg.action_shortcuts.clone()
     };
     state.extensions.set_action_overrides(map);
+    persist(&app, &state)
+}
+
+/// Inline answer options: distance unit ("mi"/"km") and the two opt-in online lookups.
+#[tauri::command]
+pub fn settings_set_answers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    distance_unit: String,
+    online_fallback: bool,
+    driving: bool,
+) -> Result<(), String> {
+    if distance_unit != "mi" && distance_unit != "km" {
+        return Err("distance unit must be mi or km".into());
+    }
+    let answers = {
+        let mut cfg = state.config.write();
+        cfg.answers.distance_unit = distance_unit;
+        cfg.answers.online_fallback = online_fallback;
+        cfg.answers.driving = driving;
+        cfg.answers.clone()
+    };
+    state.answers.update(answers);
     persist(&app, &state)
 }
 

@@ -1,16 +1,22 @@
-//! "Houston TX to Baton Rouge LA distance": geocode both places with a
-//! Photon-compatible geocoder (default photon.komoot.io: free, no key, OSM
-//! data), compute the great-circle distance, and ask an OSRM-compatible router
-//! (default routing.openstreetmap.de, FOSSGIS: free, no key) for the driving
-//! distance. Lookups run on one worker thread, debounced and cached, and never
-//! block a keystroke: `query` answers from the cache or returns a pending row,
-//! and the worker emits `search:refresh` when a result lands.
+//! "Houston TX to Baton Rouge LA distance": find both places in the offline
+//! gazetteer (`gazetteer.rs`, ~70k cities) and compute the great-circle
+//! distance on-device. No network by default.
+//!
+//! Optional, both off by default (config `answers.online_fallback` / `driving`):
+//! places missing from the gazetteer are looked up with a Photon-compatible
+//! geocoder (photon.komoot.io: free, no key), and driving distance comes from an
+//! OSRM-compatible router (routing.openstreetmap.de). Those run on one worker
+//! thread, debounced and cached, and never block a keystroke: the worker emits
+//! `search:refresh` when a result lands.
 
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
+
+use super::gazetteer::Gazetteer;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
@@ -146,6 +152,10 @@ pub fn haversine_m(a: (f64, f64), b: (f64, f64)) -> f64 {
 pub struct Distance {
     geocoder: String,
     router: String,
+    /// Loaded on a background thread at start (decompressing takes ~50 ms).
+    gaz: OnceLock<Gazetteer>,
+    online: AtomicBool,
+    driving: AtomicBool,
     /// Answers by question key, with when they were stored (errors expire).
     cache: Mutex<HashMap<String, (Instant, Lookup)>>,
     places: Mutex<HashMap<String, Option<Place>>>,
@@ -162,6 +172,9 @@ impl Distance {
         Arc::new(Self {
             geocoder,
             router,
+            gaz: OnceLock::new(),
+            online: AtomicBool::new(false),
+            driving: AtomicBool::new(false),
             cache: Mutex::new(HashMap::new()),
             places: Mutex::new(HashMap::new()),
             tx: Mutex::new(None),
@@ -169,8 +182,36 @@ impl Distance {
         })
     }
 
+    /// Online fallback for unknown places / driving distance (settings change these live).
+    pub fn set_online(&self, online: bool, driving: bool) {
+        self.online.store(online, Ordering::Relaxed);
+        self.driving
+            .store(driving && !self.router.trim().is_empty(), Ordering::Relaxed);
+        self.cache.lock().clear();
+    }
+
     pub fn start(self: &Arc<Self>, app: &AppHandle) {
         let _ = self.app.set(app.clone());
+        {
+            let me = self.clone();
+            std::thread::spawn(move || {
+                let t = Instant::now();
+                match Gazetteer::load() {
+                    Ok(g) => {
+                        log::info!(
+                            "answers: {} places loaded in {} ms",
+                            g.len(),
+                            t.elapsed().as_millis()
+                        );
+                        let _ = me.gaz.set(g);
+                    }
+                    Err(e) => log::error!("answers: {e}"),
+                }
+                if let Some(app) = me.app.get() {
+                    let _ = app.emit_to(crate::panel::LABEL, "search:refresh", ());
+                }
+            });
+        }
         let (tx, rx) = mpsc::channel::<(String, Question)>();
         *self.tx.lock() = Some(tx);
         let me = self.clone();
@@ -212,8 +253,45 @@ impl Distance {
         }
     }
 
-    /// Cached state for a question, queueing a lookup the first time.
+    #[cfg(test)]
+    pub fn load_now(&self) {
+        let _ = self.gaz.set(Gazetteer::load().unwrap());
+    }
+
+    fn offline(&self, text: &str) -> Option<Place> {
+        let g = self.gaz.get()?;
+        g.find(text).map(|c| Place {
+            name: g.label(c),
+            lat: c.lat,
+            lon: c.lon,
+        })
+    }
+
+    /// The answer for a question: computed on the spot when both places are in
+    /// the gazetteer, else from the cache/worker (online options only).
     pub fn get(&self, q: &Question) -> Lookup {
+        if self.gaz.get().is_none() {
+            return Lookup::Pending;
+        }
+        let online = self.online.load(Ordering::Relaxed);
+        let driving = self.driving.load(Ordering::Relaxed);
+        let (from, to) = (self.offline(&q.from), self.offline(&q.to));
+        if !driving {
+            match (from, to) {
+                (Some(from), Some(to)) => {
+                    let straight_m = haversine_m((from.lat, from.lon), (to.lat, to.lon));
+                    return Lookup::Done(Ok(Found {
+                        from,
+                        to,
+                        straight_m,
+                        driving: None,
+                    }));
+                }
+                (None, _) if !online => return Lookup::Done(Err(not_found(&q.from))),
+                (_, None) if !online => return Lookup::Done(Err(not_found(&q.to))),
+                _ => {}
+            }
+        }
         let k = key(q);
         let mut c = self.cache.lock();
         match c.get(&k) {
@@ -230,14 +308,10 @@ impl Distance {
     }
 
     fn lookup(&self, q: &Question) -> Result<Found, String> {
-        let from = self
-            .place(&q.from)?
-            .ok_or_else(|| format!("Couldn't find \u{201c}{}\u{201d}", q.from))?;
-        let to = self
-            .place(&q.to)?
-            .ok_or_else(|| format!("Couldn't find \u{201c}{}\u{201d}", q.to))?;
+        let from = self.place(&q.from)?.ok_or_else(|| not_found(&q.from))?;
+        let to = self.place(&q.to)?.ok_or_else(|| not_found(&q.to))?;
         let straight_m = haversine_m((from.lat, from.lon), (to.lat, to.lon));
-        let driving = if self.router.trim().is_empty() {
+        let driving = if !self.driving.load(Ordering::Relaxed) {
             None
         } else {
             match self.route(&from, &to) {
@@ -257,6 +331,12 @@ impl Distance {
     }
 
     fn place(&self, text: &str) -> Result<Option<Place>, String> {
+        if let Some(p) = self.offline(text) {
+            return Ok(Some(p));
+        }
+        if !self.online.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         let k = text.trim().to_lowercase();
         if let Some(p) = self.places.lock().get(&k) {
             return Ok(p.clone());
@@ -301,6 +381,10 @@ impl Distance {
         let r = &body["routes"][0];
         Ok(r["distance"].as_f64().zip(r["duration"].as_f64()))
     }
+}
+
+fn not_found(place: &str) -> String {
+    format!("Couldn't find \u{201c}{place}\u{201d}")
 }
 
 pub fn parse_photon(body: &Value) -> Option<Place> {
@@ -452,6 +536,7 @@ mod live {
     fn live_lookup() {
         let cfg = crate::config::AnswersConfig::default();
         let d = super::Distance::new(cfg.geocoder_url, cfg.routing_url);
+        d.set_online(true, true);
         let q = super::parse("Houston TX to Baton Rouge LA distance").unwrap();
         let f = d.lookup(&q).expect("lookup");
         println!(

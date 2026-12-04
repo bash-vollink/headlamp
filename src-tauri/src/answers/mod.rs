@@ -1,15 +1,17 @@
 //! Inline answers in the main search, no command needed: math ("2^10 + 5%"),
 //! unit conversions ("10 km to mi") and distances between places ("Houston TX
-//! to Baton Rouge LA distance"). Answers sort above everything else; Enter
-//! copies the answer and closes the panel.
+//! to Baton Rouge LA distance", computed offline). Answers sort above
+//! everything else; Enter copies the answer and closes the panel.
 
 pub mod calc;
 pub mod distance;
+pub mod gazetteer;
 pub mod units;
 
 use crate::config::AnswersConfig;
 use crate::providers::{Item, Outcome, Provider, ProviderResult};
 use distance::{Distance, Lookup};
+use parking_lot::RwLock;
 use std::sync::Arc;
 use tauri::AppHandle;
 
@@ -17,14 +19,24 @@ use tauri::AppHandle;
 const ANSWER_SCORE: u32 = 100_000;
 
 pub struct AnswersProvider {
-    cfg: AnswersConfig,
+    cfg: RwLock<AnswersConfig>,
     distance: Arc<Distance>,
 }
 
 impl AnswersProvider {
     pub fn new(cfg: AnswersConfig) -> Arc<Self> {
         let distance = Distance::new(cfg.geocoder_url.clone(), cfg.routing_url.clone());
-        Arc::new(Self { cfg, distance })
+        distance.set_online(cfg.online_fallback, cfg.driving);
+        Arc::new(Self {
+            cfg: RwLock::new(cfg),
+            distance,
+        })
+    }
+
+    /// Apply changed settings (unit, online options) without a restart.
+    pub fn update(&self, cfg: AnswersConfig) {
+        self.distance.set_online(cfg.online_fallback, cfg.driving);
+        *self.cfg.write() = cfg;
     }
 
     fn row(id: String, title: String, subtitle: String, icon: &str, kind: &'static str) -> Item {
@@ -39,7 +51,7 @@ impl AnswersProvider {
     }
 
     fn distance_row(&self, q: &distance::Question) -> Item {
-        let unit = q.unit.unwrap_or(if self.cfg.distance_unit == "km" {
+        let unit = q.unit.unwrap_or(if self.cfg.read().distance_unit == "km" {
             "km"
         } else {
             "mi"
@@ -50,18 +62,18 @@ impl AnswersProvider {
             } else {
                 m / 1609.344
             };
-            let v = if v >= 10.0 {
-                v.round()
+            // One decimal below 1,000 ("254.0 mi"), whole numbers above.
+            if v >= 1000.0 {
+                format!("{} {unit}", calc::pretty(v.round()))
             } else {
-                (v * 10.0).round() / 10.0
-            };
-            format!("{} {unit}", calc::pretty(v))
+                format!("{v:.1} {unit}")
+            }
         };
         match self.distance.get(q) {
             Lookup::Pending => Self::row(
                 "pending".into(),
                 format!("Distance from {} to {}", q.from, q.to),
-                "Looking up places…".into(),
+                "Finding places…".into(),
                 "🗺️",
                 "Distance",
             ),
@@ -84,9 +96,9 @@ impl AnswersProvider {
                     }
                     None => Self::row(
                         format!("copy:{straight}"),
-                        format!("{straight} straight line"),
-                        route,
-                        "🗺️",
+                        straight,
+                        format!("{route} · straight line"),
+                        "📍",
                         "Distance",
                     ),
                 }
@@ -101,13 +113,18 @@ impl Provider for AnswersProvider {
     }
 
     fn start(&self, app: &AppHandle) {
-        if self.cfg.enabled && self.cfg.distance {
+        let cfg = self.cfg.read().clone();
+        if cfg.enabled && cfg.distance {
             self.distance.start(app);
         }
     }
 
     fn query(&self, query: &str) -> Vec<(Item, u32)> {
-        if !self.cfg.enabled || query.len() > 200 {
+        let (enabled, distance_on) = {
+            let c = self.cfg.read();
+            (c.enabled, c.distance)
+        };
+        if !enabled || query.len() > 200 {
             return Vec::new();
         }
         let q = query.trim();
@@ -133,9 +150,7 @@ impl Provider for AnswersProvider {
             );
             return vec![(item, ANSWER_SCORE)];
         }
-        if self.cfg.distance
-            && let Some(dq) = distance::parse(q)
-        {
+        if distance_on && let Some(dq) = distance::parse(q) {
             return vec![(self.distance_row(&dq), ANSWER_SCORE)];
         }
         Vec::new()
@@ -182,6 +197,38 @@ mod tests {
         assert!(
             first("Houston TX to Baton Rouge LA distance").is_none(),
             "distance disabled"
+        );
+    }
+
+    #[test]
+    fn offline_distance() {
+        let p = AnswersProvider::new(AnswersConfig::default());
+        p.distance.load_now();
+        let ask = |q: &str| p.query(q).into_iter().next().map(|(i, _)| i).unwrap();
+        let t = std::time::Instant::now();
+        let r = ask("Houston TX to Baton Rouge LA distance");
+        assert!(
+            t.elapsed().as_millis() < 20,
+            "offline answer must be instant"
+        );
+        assert_eq!(r.title, "254.0 mi");
+        assert_eq!(r.id, "copy:254.0 mi");
+        assert_eq!(
+            r.subtitle.as_deref(),
+            Some("Houston, Texas, US → Baton Rouge, Louisiana, US · straight line")
+        );
+        assert_eq!(ask("Paris to Berlin km").title, "878.4 km");
+        assert_eq!(
+            ask("distance from Qwxzzy to Paris").title,
+            "Couldn\u{2019}t find \u{201c}Qwxzzy\u{201d}".replace('\u{2019}', "'")
+        );
+        p.update(AnswersConfig {
+            distance_unit: "km".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            ask("Houston TX to Baton Rouge LA distance").title,
+            "408.7 km"
         );
     }
 }

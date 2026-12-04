@@ -131,27 +131,33 @@ answer is the first row and Enter copies it.
   be an expression: `(2+3) GB to MB`.
 - **Distance**: `Houston TX to Baton Rouge LA distance`, `distance from Paris to Berlin`,
   `distance between Austin, TX and Dallas, TX`, `how far is Dallas from Houston`,
-  `Austin to Dallas km`. Shows the driving distance and time plus the straight-line
-  distance. Places are looked up with [Photon](https://photon.komoot.io) (OpenStreetMap
-  data, free, no key) and driving routes with the FOSSGIS OSRM server
-  (routing.openstreetmap.de, free, no key); only the two place names and then their
-  coordinates are sent, after you stop typing for a moment, and results are cached.
+  `Austin to Dallas km`. The straight-line (great-circle) distance is computed on your
+  Mac from a built-in list of about 70,000 places (every city or town over 5,000 people,
+  from [GeoNames](https://www.geonames.org/), CC BY 4.0), so it works offline and sends
+  nothing. Places can be qualified with a state or country, by name or code
+  (`Paris TX`, `London, Ontario`, `Cologne Germany`); otherwise the most populous match
+  wins and the answer says which one it used. Choose miles or kilometers in
+  Settings → Answers (or add `km`/`miles` to the question).
+
+  Two online options, both off by default (Settings → Answers): look up places that
+  aren't in the list with [Photon](https://photon.komoot.io) (sends the place name), and
+  show the driving distance and time from the FOSSGIS OSRM server
+  (routing.openstreetmap.de; sends the two coordinates). Both are free and need no key.
 
 ```json
 "answers": {
   "enabled": true,
   "distance": true,
+  "distance_unit": "mi",
+  "online_fallback": false,
+  "driving": false,
   "geocoder_url": "https://photon.komoot.io/api/",
-  "routing_url": "https://routing.openstreetmap.de/routed-car",
-  "distance_unit": "mi"
+  "routing_url": "https://routing.openstreetmap.de/routed-car"
 }
 ```
 
-Set `"distance": false` to never send anything over the network, `"routing_url": ""`
-for straight-line distances only, or point either URL at your own Photon/OSRM server.
-
-Other files: launch history at `.../dev.headlamp.launcher/frecency.json`;
-icon cache at `~/Library/Caches/dev.headlamp.launcher/icons/` (safe to delete).
+The city list is `src-tauri/data/cities.tsv.gz`; see `src-tauri/data/README.md` to
+rebuild it from a newer GeoNames dump.
 
 ## Clipboard history
 

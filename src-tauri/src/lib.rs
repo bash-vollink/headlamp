@@ -45,6 +45,8 @@ pub struct AppState {
     pub clipboard: Arc<clipboard::ClipboardProvider>,
     /// Window management (hotkeys call into it).
     pub windows: Arc<windows::WindowsProvider>,
+    /// Inline answers (settings update its options live).
+    pub answers: Arc<answers::AnswersProvider>,
 }
 
 pub fn run() {
@@ -78,6 +80,7 @@ pub fn run() {
             settings::settings_set_keymap,
             settings::settings_set_action_shortcut,
             settings::hotkeys_suspend,
+            settings::settings_set_answers,
             extensions::gui::ext_query,
             extensions::gui::ext_action,
             extensions::gui::ext_pop,
@@ -113,13 +116,14 @@ pub fn run() {
                 &app.path().app_config_dir()?,
                 &app.path().app_data_dir()?,
             );
+            let answers = answers::AnswersProvider::new(config.answers.clone());
             let registry = Registry::new(vec![
                 apps.clone(),
                 ext_provider,
                 clip.clone(),
                 wins.clone(),
                 ai,
-                answers::AnswersProvider::new(config.answers.clone()),
+                answers.clone(),
                 settings::SettingsProvider::new(),
             ]);
             for p in registry.iter() {
@@ -137,6 +141,7 @@ pub fn run() {
                 extensions: ext_host,
                 clipboard: clip,
                 windows: wins,
+                answers,
             });
 
             panel::init(&handle)?;

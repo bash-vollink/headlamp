@@ -155,6 +155,12 @@ export interface SettingsData {
   actions: SettingsAction[]
   hotkeyErrors: [string, string][]
   envOverride: string | null
+  answers: AnswersSettings
+}
+export interface AnswersSettings {
+  distanceUnit: 'mi' | 'km'
+  onlineFallback: boolean
+  driving: boolean
 }
 
 export const settingsGet = () => invoke<SettingsData>('settings_get')
@@ -165,6 +171,7 @@ export const settingsSetKeymap = (id: string, shortcut: Shortcut | null) =>
   invoke<void>('settings_set_keymap', { id, shortcut })
 export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null, reset: boolean) =>
   invoke<void>('settings_set_action_shortcut', { key, shortcut, reset })
+export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings_set_answers', { ...a })
 export const hotkeysSuspend = (suspend: boolean) => invoke<void>('hotkeys_suspend', { suspend })
 
 export const onSettingsOpen = (cb: () => void): Promise<UnlistenFn> => listen('settings:open', () => cb())

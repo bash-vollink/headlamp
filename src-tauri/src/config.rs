@@ -55,15 +55,19 @@ pub struct Config {
 #[serde(default)]
 pub struct AnswersConfig {
     pub enabled: bool,
-    /// Look up places for "A to B distance" (sends the two place names to the
-    /// geocoder, and their coordinates to the router).
+    /// Answer "A to B distance" (straight line, from the offline city list).
     pub distance: bool,
+    /// "mi" or "km": unit for distances.
+    pub distance_unit: String,
+    /// Look up places missing from the offline list with `geocoder_url`
+    /// (sends the place name). Off by default: distances work offline.
+    pub online_fallback: bool,
+    /// Also show driving distance from `routing_url` (sends coordinates). Off by default.
+    pub driving: bool,
     /// Photon-compatible geocoder (`{url}?q=…&limit=1`). Free, no key.
     pub geocoder_url: String,
-    /// OSRM-compatible router base for driving distance; empty: straight line only.
+    /// OSRM-compatible router base for driving distance.
     pub routing_url: String,
-    /// "mi" or "km": default unit for distances.
-    pub distance_unit: String,
 }
 
 impl Default for AnswersConfig {
@@ -71,6 +75,8 @@ impl Default for AnswersConfig {
         Self {
             enabled: true,
             distance: true,
+            online_fallback: false,
+            driving: false,
             geocoder_url: "https://photon.komoot.io/api/".into(),
             routing_url: "https://routing.openstreetmap.de/routed-car".into(),
             distance_unit: "mi".into(),

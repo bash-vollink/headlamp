@@ -63,7 +63,8 @@ src-tauri/
   src/hotkey.rs               global hotkeys from config (launcher, clipboard, win:*, any command); apply() re-registers live
   src/settings.rs             "Headlamp Settings" item + settings_* commands (save config.json, apply live)
   src/answers/                inline answers ("answer" provider): calc.rs (expression parser), units.rs
-                              (conversions), distance.rs (Photon geocoder + OSRM, debounced worker, search:refresh)
+                              (conversions), gazetteer.rs (offline city list, data/cities.tsv.gz from GeoNames),
+                              distance.rs (offline great-circle; opt-in Photon/OSRM on a debounced worker)
   src/tray.rs                 menu bar icon and menu
   src/commands.rs             #[tauri::command]s: search, activate, hide, report_metric, metrics_summary
   src/search.rs               SearchEngine: nucleo matching + frecency boost → ResultRow
