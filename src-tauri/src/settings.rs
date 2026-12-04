@@ -47,15 +47,88 @@ impl Provider for SettingsProvider {
     }
     fn activate(&self, app: &AppHandle, _item_id: &str) -> ProviderResult<Outcome> {
         open(app);
-        Ok(Outcome::KeepOpen)
+        Ok(Outcome::Hide)
     }
 }
 
-/// Switch the panel to the settings view (any thread).
+pub const WINDOW: &str = "settings";
+
+/// Open (or bring forward) the Settings window. Any thread.
 pub fn open(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    state.extensions.end_session();
-    let _ = app.emit_to(panel::LABEL, "settings:open", ());
+    open_page(app, None);
+}
+
+/// Open the Settings window at a page ("hotkeys", "shortcuts", "answers",
+/// "ext:<extension id>"). Any thread.
+pub fn open_page(app: &AppHandle, page: Option<String>) {
+    panel::hide(app);
+    panel::on_main(app, move |app| {
+        let win = match app.get_webview_window(WINDOW) {
+            Some(w) => {
+                if let Some(p) = &page {
+                    let _ = app.emit_to(WINDOW, "settings:navigate", p);
+                }
+                w
+            }
+            None => {
+                let url = match &page {
+                    Some(p) => format!(
+                        "index.html?window=settings&page={}",
+                        percent_encoding::utf8_percent_encode(
+                            p,
+                            percent_encoding::NON_ALPHANUMERIC
+                        )
+                    ),
+                    None => "index.html?window=settings".into(),
+                };
+                let built = tauri::WebviewWindowBuilder::new(
+                    app,
+                    WINDOW,
+                    tauri::WebviewUrl::App(url.into()),
+                )
+                .title("Headlamp Settings")
+                .inner_size(900.0, 620.0)
+                .min_inner_size(720.0, 480.0)
+                .center()
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .visible(false)
+                .build();
+                match built {
+                    Ok(w) => {
+                        // Headlamp has no menu bar (Accessory app), so text fields get
+                        // no ⌘C/⌘V/⌘Z. Give the app an Edit menu while this window is
+                        // focused only: in the panel, ⌘C etc. belong to extension actions.
+                        let handle = app.clone();
+                        w.on_window_event(move |e| {
+                            if let tauri::WindowEvent::Focused(focused) = e {
+                                if *focused {
+                                    if let Ok(m) = edit_menu(&handle) {
+                                        let _ = handle.set_menu(m);
+                                    }
+                                } else {
+                                    let _ = handle.remove_menu();
+                                }
+                            }
+                        });
+                        w
+                    }
+                    Err(e) => {
+                        log::error!("settings: can't open window: {e}");
+                        return;
+                    }
+                }
+            }
+        };
+        let _ = win.show();
+        let _ = win.unminimize();
+        // An Accessory app has to activate itself for its window to come forward.
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            #[allow(deprecated)]
+            objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        }
+        let _ = win.set_focus();
+    });
 }
 
 #[derive(Serialize)]
@@ -339,6 +412,58 @@ pub fn settings_set_answers(
     };
     state.answers.update(answers);
     persist(&app, &state)
+}
+
+fn edit_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let app_menu = Submenu::with_items(
+        app,
+        "Headlamp",
+        true,
+        &[&PredefinedMenuItem::hide(app, None)?],
+    )?;
+    Menu::with_items(app, &[&app_menu, &edit])
+}
+
+/// ⌘W in the Settings window.
+#[tauri::command]
+pub fn settings_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.close();
+    }
+    let _ = app.remove_menu();
+}
+
+#[tauri::command]
+pub fn settings_extensions(state: State<'_, AppState>) -> Value {
+    state.extensions.settings_extensions()
+}
+
+/// Save an extension's preferences (the extension restarts on its next use).
+#[tauri::command]
+pub async fn settings_save_extension_prefs(
+    state: State<'_, AppState>,
+    ext_id: String,
+    values: serde_json::Map<String, Value>,
+    clear: Vec<String>,
+) -> Result<(), String> {
+    state
+        .extensions
+        .settings_save_prefs(&ext_id, &values, &clear)
 }
 
 /// Pause global hotkeys while the settings view records a key, so pressing

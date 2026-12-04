@@ -513,7 +513,8 @@ impl GuiHost {
             .extension(ext_id)
             .ok_or_else(|| format!("extension {ext_id} is not loaded"))?;
         if cmd == CONFIGURE_CMD {
-            self.show_configure(&ext, None);
+            // Extension preferences live in the Settings window.
+            crate::settings::open_page(&self.app, Some(format!("ext:{}", ext.id())));
             return Ok(());
         }
         let command = ext
@@ -760,6 +761,92 @@ impl GuiHost {
         // New preferences take effect on the next start.
         self.runtime().stop(ext.id());
         Ok(())
+    }
+
+    /// Every loaded extension with its preferences, for the Settings window.
+    /// Secret values are never included, only whether one is saved.
+    pub fn settings_extensions(&self) -> Value {
+        let file = self.read_prefs_file();
+        let mut exts: Vec<Value> = self
+            .runtime()
+            .extensions()
+            .iter()
+            .map(|ext| {
+                let m = &ext.manifest;
+                let prefs: Vec<Value> = m
+                    .preferences
+                    .iter()
+                    .map(|p| {
+                        let stored = self.stored_pref(ext, &file, p);
+                        let secret = p.is_secret();
+                        json!({
+                            "id": p.id,
+                            "title": p.title,
+                            "description": p.description,
+                            "type": p.kind,
+                            "required": p.required,
+                            "secret": secret,
+                            "placeholder": p.placeholder,
+                            "options": p.options,
+                            "value": if secret { Value::Null } else { stored.clone().or_else(|| p.default.clone()).unwrap_or(Value::Null) },
+                            "isSet": stored.as_ref().is_some_and(|v| !matches!(v, Value::String(s) if s.is_empty())),
+                        })
+                    })
+                    .collect();
+                let commands: Vec<Value> = m
+                    .commands
+                    .iter()
+                    .map(|c| json!({ "id": format!("ext:{}/{}", m.id, c.id), "title": c.title, "subtitle": c.subtitle }))
+                    .collect();
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "version": m.version,
+                    "description": m.description,
+                    "author": m.author,
+                    "icon": icon_url(ext, m.icon.as_ref()),
+                    "dir": ext.dir.to_string_lossy(),
+                    "dev": ext.dev,
+                    "capabilities": m.capabilities,
+                    "preferences": prefs,
+                    "commands": commands,
+                    "missing": self.missing_required(ext),
+                })
+            })
+            .collect();
+        exts.sort_by_key(|e| e["name"].as_str().unwrap_or_default().to_lowercase());
+        let errors: Vec<Value> = self
+            .load_errors
+            .read()
+            .iter()
+            .map(|e| json!({ "dir": e.dir.to_string_lossy(), "errors": e.errors }))
+            .collect();
+        json!({ "extensions": exts, "loadErrors": errors })
+    }
+
+    /// Save preferences from the Settings window. Empty secret fields keep the
+    /// saved value; ids in `clear` delete it.
+    pub fn settings_save_prefs(
+        self: &Arc<Self>,
+        ext_id: &str,
+        values: &Map<String, Value>,
+        clear: &[String],
+    ) -> Result<(), String> {
+        let ext = self
+            .runtime()
+            .extension(ext_id)
+            .ok_or_else(|| format!("extension {ext_id} is not loaded"))?;
+        for id in clear {
+            if ext
+                .manifest
+                .preferences
+                .iter()
+                .any(|p| &p.id == id && p.is_secret())
+            {
+                keychain::delete(PREFS_SERVICE, &format!("pref:{}:{id}", ext.id()))?;
+            }
+        }
+        self.save_preferences(&ext, values)
     }
 
     fn log_file_for(&self, ext_id: &str) -> PathBuf {

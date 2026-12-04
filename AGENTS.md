@@ -51,7 +51,8 @@ src/                          React UI (one window, label "main")
   lib/listState.ts            per-view search text and selection, kept across push/pop
   components/ExtensionView.tsx list/detail/form/error views for extension sessions
   components/ActionsMenu.tsx  the ⌘K menu; Footer.tsx: toast + primary action hint
-  components/SettingsView.tsx global hotkeys + keyboard shortcuts editor (key recorder)
+  components/SettingsWindow.tsx the Settings window (second webview, `index.html?window=settings`, see main.tsx):
+                              sidebar, hotkey/shortcut lists with key recorder, Answers, extension preference pages
   lib/keymap.ts               the launcher's in-app keys (⌘K, ⌘,, ⌃N/⌃P, ⌘R) from config; use key('name'), never hard-code
   index.css                   all styles (dark, translucent over native vibrancy)
 src-tauri/
@@ -61,7 +62,8 @@ src-tauri/
   src/lib.rs                  entry: builds AppState, registers providers, plugins, commands
   src/panel.rs                NSPanel conversion, show/hide/toggle, positioning, on_main()
   src/hotkey.rs               global hotkeys from config (launcher, clipboard, win:*, any command); apply() re-registers live
-  src/settings.rs             "Headlamp Settings" item + settings_* commands (save config.json, apply live)
+  src/settings.rs             "Headlamp Settings" item, the Settings window (open_page, Edit menu while focused),
+                              settings_* commands (save config.json, apply live)
   src/answers/                inline answers ("answer" provider): calc.rs (expression parser), units.rs
                               (conversions), gazetteer.rs (offline city list, data/cities.tsv.gz from GeoNames),
                               distance.rs (offline great-circle; opt-in Photon/OSRM on a debounced worker)
@@ -195,6 +197,10 @@ streaming. Don't hard-code vendor-specific endpoints or fields.
 - **Main thread:** every NSPanel/AppKit call must run on the main thread. Use
   `panel::on_main(app, |app| ...)`. `panel::hide` already does this. Sync Tauri
   commands run on the main thread and async ones don't.
+- **The Settings window** (label `settings`) is the exception: a normal, activating
+  window created on demand by `settings::open_page` and destroyed on close. Events for
+  it go through `emit_to("settings", …)` or `emit` (both windows); the panel's events
+  use `emit_to(panel::LABEL, …)`. Its capability is in `capabilities/default.json`.
 - **The window is never closed or reloaded.** It's created hidden and toggled with
   show/hide so showing is instant. The UI resets its state on `panel:hidden`.
 - The panel is **non-activating** (`StyleMask::nonactivating_panel`): it takes

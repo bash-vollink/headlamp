@@ -22,8 +22,8 @@ TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/hel
 
 | Command | |
 | --- | --- |
-| Search Vault | Live list of items (favorites first). Unlock form when locked. |
-| Lock Vault | `bw lock` and forget the session key. |
+| Search Vault | Live list of items (favorites first). Unlock form when locked (or, with your own session, how to get a new key). |
+| Lock Vault | `bw lock` and forget the session key. With your own session it only forgets its copy and never runs `bw lock`. |
 | Sync Vault | `bw sync` and refresh the list. |
 
 | Key (in the list) | Action |
@@ -37,9 +37,20 @@ TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/hel
 | ⌘R / ⌘⇧L | Sync / lock vault |
 | ⌘K | All actions |
 
-## Preferences (Configure Bitwarden)
+## Preferences (Settings → Extensions → Bitwarden)
 
 - **Bitwarden CLI path**: default `bw` (looked up on your login-shell PATH).
+- **Vault session**: who owns the `BW_SESSION` key.
+  - *Headlamp unlocks with my master password* (default): the unlock form, plus
+    "Remember unlock in Keychain" below.
+  - *Use the session key I enter below*: paste a key from `bw unlock --raw | pbcopy` into
+    **Session key**. Headlamp never asks for your master password and never locks the
+    vault; when the key stops working, Search Vault explains how to get a new one.
+  - *Use BW_SESSION from my login shell*: reads `BW_SESSION` from Headlamp's environment,
+    else from `$SHELL -l -i` (so it must be exported by your shell startup files or
+    `launchctl setenv BW_SESSION …`). Same rules as above.
+- **Session key (BW_SESSION)**: stored in the macOS Keychain; the Settings window only
+  shows whether one is saved.
 - **Clear copied secrets after (seconds)**: default 30; 0 keeps them. Clearing only
   happens if the clipboard still holds the copied secret.
 - **Remember unlock in Keychain**: off by default. Off means the session key lives
@@ -63,6 +74,8 @@ The tests run against a fake `bw` (`test/mock-bw/bw`) and never touch a real vau
 ```bash
 headlamp ext test extensions/bitwarden                                          # main flow
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/remember-session.json
+headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/own-session.json
+headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/own-session-invalid.json
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/not-installed.json
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/not-logged-in.json
 ```

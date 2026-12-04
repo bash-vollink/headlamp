@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ExtensionView } from './components/ExtensionView'
 import { clearListState } from './lib/listState'
 import { Footer } from './components/Footer'
-import { SettingsView } from './components/SettingsView'
 import { Icon } from './components/Icon'
 import * as ipc from './lib/ipc'
 import type { ExtSession, ResultRow, ToastEvent } from './lib/ipc'
@@ -15,7 +14,6 @@ const ANSWER_KINDS = new Set(['Calculator', 'Conversion', 'Distance'])
 
 export default function App() {
   const [session, setSession] = useState<ExtSession | null>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [toast, setToast] = useState<ToastEvent | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
 
@@ -36,16 +34,11 @@ export default function App() {
       ipc.onHidden(() => {
         void ipc.extEnd()
         setSession(null)
-        setSettingsOpen(false)
       }),
-      ipc.onSettingsOpen(() => setSettingsOpen(true)),
     ]
     return () => subs.forEach((p) => void p.then((un) => un()))
   }, [showToast])
 
-  if (settingsOpen) {
-    return <SettingsView toast={toast} onClose={() => setSettingsOpen(false)} />
-  }
   if (session) {
     return <ExtensionView key={`${session.sessionId}:${session.nav}`} session={session} toast={toast} onToast={showToast} />
   }

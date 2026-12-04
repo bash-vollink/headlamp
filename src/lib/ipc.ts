@@ -172,9 +172,46 @@ export const settingsSetKeymap = (id: string, shortcut: Shortcut | null) =>
 export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null, reset: boolean) =>
   invoke<void>('settings_set_action_shortcut', { key, shortcut, reset })
 export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings_set_answers', { ...a })
+export interface SettingsPref {
+  id: string
+  title: string
+  description: string | null
+  type: 'text' | 'password' | 'number' | 'checkbox' | 'dropdown'
+  required: boolean
+  secret: boolean
+  placeholder: string | null
+  options: { value: string; title: string }[]
+  /** null for secrets (never sent to the UI). */
+  value: string | number | boolean | null
+  /** Whether a value is saved (the only thing the UI learns about secrets). */
+  isSet: boolean
+}
+export interface SettingsExtension {
+  id: string
+  name: string
+  version: string
+  description: string
+  author: string | null
+  icon: string | null
+  dir: string
+  dev: boolean
+  capabilities: string[]
+  preferences: SettingsPref[]
+  commands: { id: string; title: string; subtitle: string | null }[]
+  missing: string[]
+}
+export interface SettingsExtensions {
+  extensions: SettingsExtension[]
+  loadErrors: { dir: string; errors: string[] }[]
+}
+export const settingsExtensions = () => invoke<SettingsExtensions>('settings_extensions')
+export const settingsSaveExtensionPrefs = (extId: string, values: Record<string, string | boolean>, clear: string[]) =>
+  invoke<void>('settings_save_extension_prefs', { extId, values, clear })
+export const onSettingsNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
+  listen<string>('settings:navigate', (e) => cb(e.payload))
+export const settingsClose = () => invoke<void>('settings_close')
 export const hotkeysSuspend = (suspend: boolean) => invoke<void>('hotkeys_suspend', { suspend })
 
-export const onSettingsOpen = (cb: () => void): Promise<UnlistenFn> => listen('settings:open', () => cb())
 export const onSettingsChanged = (cb: (k: Keymap) => void): Promise<UnlistenFn> =>
   listen<Keymap>('settings:changed', (e) => cb(e.payload))
 /** An async answer (distance lookup) finished: run the current search again. */

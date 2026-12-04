@@ -86,3 +86,26 @@ export function toMetadata(raw: any[]): VaultItem[] {
     favorite: !!it.favorite,
   }))
 }
+
+/**
+ * BW_SESSION from the environment, else from the user's login shell (apps
+ * started from Finder don't inherit shell variables). Never logged.
+ */
+export function readShellSession(timeoutMs = 3000): Promise<string | null> {
+  const own = process.env.BW_SESSION?.trim()
+  if (own) return Promise.resolve(own)
+  return new Promise((resolve) => {
+    const shell = process.env.SHELL || '/bin/zsh'
+    const child = spawn(shell, ['-l', '-i', '-c', 'printf "__HL__%s__HL__" "$BW_SESSION"'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+    const done = () => {
+      clearTimeout(timer)
+      const m = /__HL__([^]*?)__HL__/.exec(out)
+      resolve(m?.[1].trim() || null)
+    }
+    child.on('error', done)
+    child.on('close', done)
+  })
+}

@@ -85,7 +85,6 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => {
                 crate::settings::open(app);
-                crate::hotkey::show_panel(app);
             }
             "clip-pause" => {
                 let clip = app.state::<AppState>().clipboard.clone();

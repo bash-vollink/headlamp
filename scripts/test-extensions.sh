@@ -8,7 +8,7 @@ HL=src-tauri/target/debug/headlamp
 for d in extensions/examples/* extensions/bitwarden; do
   "$HL" ext test "$d" | tail -1
 done
-for s in remember-session not-installed not-logged-in; do
+for s in remember-session not-installed not-logged-in own-session own-session-invalid; do
   "$HL" ext test extensions/bitwarden --script "extensions/bitwarden/test/$s.json" | tail -1
 done
 echo "all extension tests passed"

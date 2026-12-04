@@ -14,6 +14,12 @@
   "preferences": [
     { "id": "bwPath", "title": "Bitwarden CLI path", "type": "text", "default": "bw", "description": "Command name or full path of the bw CLI. Install it with: brew install bitwarden-cli" },
     { "id": "clearClipboardSeconds", "title": "Clear copied secrets after (seconds)", "type": "number", "default": 30, "description": "Passwords and TOTP codes are removed from the clipboard after this long, unless you copied something else. 0 keeps them." },
+    { "id": "sessionSource", "title": "Vault session", "type": "dropdown", "default": "managed", "options": [
+        { "value": "managed", "title": "Headlamp unlocks with my master password" },
+        { "value": "provided", "title": "Use the session key I enter below" },
+        { "value": "environment", "title": "Use BW_SESSION from my login shell" }
+      ], "description": "With your own session (from `bw unlock --raw`), Headlamp never asks for your master password and never locks the vault; when the key stops working it tells you to get a new one." },
+    { "id": "sessionKey", "title": "Session key (BW_SESSION)", "type": "password", "description": "Used when Vault session is \"Use the session key I enter below\". Stored in the macOS Keychain." },
     { "id": "rememberSession", "title": "Remember unlock in Keychain", "type": "checkbox", "default": false, "description": "Store the session key in the macOS Keychain so the vault stays unlocked after Headlamp restarts. Off: the key lives only in memory and is dropped after 15 minutes idle." }
   ],
   "capabilities": ["clipboard", "paste", "open", "secrets"],

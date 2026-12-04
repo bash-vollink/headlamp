@@ -43,7 +43,7 @@ Full example:
 | `icon` | no | string | An emoji or short text (`"🔑"`), or a `.png`/`.svg`/`.jpg`/`.jpeg` path relative to the folder. Used by commands without their own icon. |
 | `run` | yes | object | How to start the process. See below. |
 | `commands` | yes | array | At least one. See below. |
-| `preferences` | no | array | User settings, shown in the "Configure <name>" form. See below. |
+| `preferences` | no | array | User settings, shown on the extension's page in the Settings window. See below. |
 | `capabilities` | no | array | Effects the extension may request. See below. |
 | `idleTimeoutSeconds` | no | integer | 5–86400, default 300. The process is stopped after this long with no traffic while none of its views is open. Keep it short unless startup is slow or you hold state worth keeping (e.g. an unlocked session). |
 
@@ -88,9 +88,10 @@ user's hotkey and launch history for it.
 ## `preferences[]`
 
 Preference values are sent in `initialize` as `preferences` (id → value). Users edit
-them with the "Configure <name>" item in the main search. If a `required` preference
-has no value and no default, Headlamp shows that form before running any command.
-Changing preferences restarts the extension.
+them in the Settings window (Settings → Extensions → <name>; the "Configure <name>"
+item in the main search opens that page). If a `required` preference has no value and
+no default, Headlamp shows a form in the panel before running any command. Changing
+preferences restarts the extension.
 
 | Field | Required | Notes |
 | --- | --- | --- |

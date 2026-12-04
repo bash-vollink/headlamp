@@ -98,16 +98,20 @@ Settings (below); other fields need a restart after editing.
 ## Settings: hotkeys and keyboard shortcuts
 
 Open **Headlamp Settings** from the search, with **⌘,** in the panel, or from the menu
-bar icon. Changes are saved to `config.json` and apply immediately.
+bar icon. It's a normal window with a sidebar: Global Hotkeys, Keyboard Shortcuts,
+Answers, and a page per extension (its preferences, a hotkey for each of its commands,
+its permissions). Changes are saved to `config.json` (extension preferences to
+`extension-preferences.json`, secrets to the Keychain) and apply immediately. ⌘W closes
+it, ⌃Tab moves between pages.
 
 - **Global Hotkeys**: the launcher hotkey and a hotkey for *any* command or app in the
   search (extension commands, Clipboard History, window commands, AI chat, Settings…).
-  Select a row, press Enter, then type the shortcut (Esc cancels, ⌫ removes it; ⌃⌫
-  removes without recording). Global hotkeys are paused while you record, so you can
+  Select a row, press Enter (or click it), then type the shortcut (Esc cancels, ⌫
+  removes it; ⌃⌫ removes without recording). Global hotkeys are paused while you record, so you can
   press the current launcher hotkey. A shortcut that's taken by another command, or
   that macOS/another app won't give up, is refused with a message. Rows in the search
   show their hotkey.
-- **Keyboard Shortcuts** (Tab switches): the launcher's own keys (Actions menu ⌘K,
+- **Keyboard Shortcuts**: the launcher's own keys (Actions menu ⌘K,
   Settings ⌘,, next/previous item ⌃N/⌃P, retry ⌘R) and every action shortcut of
   extensions and built-in features (they appear after you've seen them once). ⌘⌫
   resets a row to its default. Arrows, Enter and Esc are fixed.

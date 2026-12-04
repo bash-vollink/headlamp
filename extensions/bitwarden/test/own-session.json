@@ -1,0 +1,13 @@
+{
+  "preferences": { "bwPath": "./test/mock-bw/bw", "sessionSource": "provided", "sessionKey": "MOCK-SESSION-123", "clearClipboardSeconds": 30 },
+  "steps": [
+    { "comment": "your own valid session key → straight to the vault, no unlock form" },
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/title", "equals": "GitHub" } },
+    { "action": "copy-password", "item": "item-github" },
+    { "expect": { "method": "clipboard/copy", "path": "/concealed", "equals": true } },
+    { "comment": "Lock Vault never runs bw lock on your session" },
+    { "run": "lock" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Not locked: you manage the Bitwarden session" } }
+  ]
+}

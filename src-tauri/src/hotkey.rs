@@ -143,10 +143,8 @@ pub fn run_command(app: &AppHandle, id: &str) {
     };
     match provider.activate(app, item) {
         // Show the panel only if there's something to show: a view (extension,
-        // clipboard, AI...) or Settings. No-view commands just run.
-        Ok(Outcome::KeepOpen) if pid == "settings" || state.extensions.has_session() => {
-            show_panel(app)
-        }
+        // clipboard, AI...). No-view commands just run.
+        Ok(Outcome::KeepOpen) if state.extensions.has_session() => show_panel(app),
         Ok(Outcome::KeepOpen) => {}
         Ok(Outcome::Hide) => panel::hide(app),
         Err(e) => {

@@ -1,5 +1,5 @@
 // Bitwarden extension for Headlamp. Docs: README.md next to this file.
-import { BwLockedError, BwMissingError, bwOut, runBw, toMetadata, type BwStatus, type VaultItem } from './bw.ts'
+import { BwLockedError, BwMissingError, bwOut, readShellSession, runBw, toMetadata, type BwStatus, type VaultItem } from './bw.ts'
 import { run, type Context, type SdkAction, type SdkListItem } from './lib/headlamp.ts'
 
 const SESSION_KEY = 'session'
@@ -13,16 +13,33 @@ const bwPath = (ctx: Context) => String(ctx.preferences.bwPath || 'bw')
 const clearMs = (ctx: Context) => Math.max(0, Number(ctx.preferences.clearClipboardSeconds ?? 30)) * 1000
 const remember = (ctx: Context) => ctx.preferences.rememberSession === true
 
+/** "managed": we unlock and lock. "provided"/"environment": the user owns the session. */
+type SessionSource = 'managed' | 'provided' | 'environment'
+const source = (ctx: Context): SessionSource => {
+  const s = ctx.preferences.sessionSource
+  return s === 'provided' || s === 'environment' ? s : 'managed'
+}
+const userManaged = (ctx: Context) => source(ctx) !== 'managed'
+
 async function loadSession(ctx: Context): Promise<string | null> {
   if (session) return session
-  if (remember(ctx)) session = await ctx.secrets.get(SESSION_KEY)
+  switch (source(ctx)) {
+    case 'provided':
+      session = String(ctx.preferences.sessionKey ?? '').trim() || null
+      break
+    case 'environment':
+      session = await readShellSession()
+      break
+    default:
+      if (remember(ctx)) session = await ctx.secrets.get(SESSION_KEY)
+  }
   return session
 }
 
 async function forgetSession(ctx: Context) {
   session = null
   items = null
-  await ctx.secrets.delete(SESSION_KEY).catch(() => {})
+  if (!userManaged(ctx)) await ctx.secrets.delete(SESSION_KEY).catch(() => {})
 }
 
 async function status(ctx: Context): Promise<BwStatus> {
@@ -75,6 +92,39 @@ function loginView(ctx: Context) {
     ].join('\n'),
     actions: [{ id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) }],
   })
+}
+
+/** Your own session key is missing or no longer valid (we never unlock in that mode). */
+function sessionView(ctx: Context) {
+  const env = source(ctx) === 'environment'
+  ctx.render({
+    type: 'detail',
+    id: 'session-needed',
+    title: 'Bitwarden session needed',
+    markdown: [
+      '# Your Bitwarden session key isn\'t working',
+      '',
+      env
+        ? 'Headlamp is set to use `BW_SESSION` from your login shell, but it is missing or no longer valid.'
+        : 'Headlamp is set to use the session key you entered, but it is missing or no longer valid.',
+      '',
+      'Get a fresh one in Terminal:',
+      '',
+      '```',
+      env ? 'export BW_SESSION="$(bw unlock --raw)"   # in your shell profile or launchd env' : 'bw unlock --raw | pbcopy',
+      '```',
+      '',
+      env
+        ? 'Then try again.'
+        : 'Then paste it into **Headlamp Settings → Extensions → Bitwarden → Session key**, or switch **Vault session** to let Headlamp unlock with your master password.',
+    ].join('\n'),
+    actions: [{ id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) }],
+  })
+}
+
+function lockedView(ctx: Context, email?: string | null, error?: string) {
+  if (userManaged(ctx)) return sessionView(ctx)
+  return unlockView(ctx, email, error)
 }
 
 function unlockView(ctx: Context, email?: string | null, error?: string) {
@@ -198,7 +248,7 @@ async function refresh(ctx: Context) {
     if (st.status === 'unauthenticated') return loginView(ctx)
     if (st.status === 'locked') {
       session = null
-      return unlockView(ctx, st.userEmail)
+      return lockedView(ctx, st.userEmail)
     }
     await loadItems(ctx)
     listView(ctx)
@@ -238,7 +288,7 @@ function handleError(ctx: Context, e: unknown) {
   if (e instanceof BwLockedError) {
     session = null
     items = null
-    return unlockView(ctx, undefined, 'The vault is locked.')
+    return lockedView(ctx, undefined, 'The vault is locked.')
   }
   ctx.log('bitwarden error:', (e as Error).message)
   ctx.toast('Bitwarden error', { style: 'failure', message: (e as Error).message })
@@ -271,6 +321,16 @@ async function pasteSecret(ctx: Context, it: VaultItem) {
 }
 
 async function lock(ctx: Context, fromView = false) {
+  if (userManaged(ctx)) {
+    // `bw lock` would invalidate the user's own session key; just drop our copy.
+    session = null
+    items = null
+    ctx.toast('Not locked: you manage the Bitwarden session', {
+      style: 'info',
+      message: 'Run `bw lock` yourself, or switch Vault session in Settings',
+    })
+    return
+  }
   await forgetSession(ctx)
   try {
     await runBw(bwPath(ctx), ['lock'])
@@ -278,12 +338,15 @@ async function lock(ctx: Context, fromView = false) {
     if (e instanceof BwMissingError) return ctx.toast('Bitwarden CLI not found', { style: 'failure', message: 'brew install bitwarden-cli' })
   }
   ctx.toast('Vault locked', { style: 'success' })
-  if (fromView) unlockView(ctx)
+  if (fromView) lockedView(ctx)
 }
 
 async function sync(ctx: Context, fromView = false) {
   if (!(await loadSession(ctx))) {
-    ctx.toast('Vault is locked', { style: 'failure', message: 'Unlock it with Search Vault first' })
+    ctx.toast('Vault is locked', {
+      style: 'failure',
+      message: userManaged(ctx) ? 'Set a valid session key first' : 'Unlock it with Search Vault first',
+    })
     return
   }
   try {

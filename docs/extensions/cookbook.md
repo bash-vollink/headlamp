@@ -148,8 +148,12 @@ Declare them in `headlamp.json`. Values arrive in `initialize` (SDK: `ctx.prefer
 ```
 
 `type: "password"` (or `secret: true`) values live in the Keychain, not on disk. Required
-values are asked for before your first command runs. Users change them via "Configure
-<name>" in the main search, which restarts your extension.
+values are asked for (in the panel) before your first command runs. Users change them
+on your extension's page in the **Settings window** (Settings → Extensions → <name>, also
+opened by "Configure <name>" in the main search); saving restarts your extension. The
+Settings window never receives secret values, only whether one is saved, and offers a
+Clear button for them. `title` and `description` are shown there, so write the
+description for a user (where the value comes from, what happens when it's empty).
 
 ## Secrets and the clipboard
 
