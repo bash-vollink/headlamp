@@ -387,6 +387,8 @@ export function SettingsWindow() {
         )}
       </nav>
       <main className="settings-main">
+        {/* The overlay title bar has no native drag area: this strip is it. */}
+        <div className="main-drag" data-tauri-drag-region />
         {page.startsWith('ext:') ? (
           ext ? (
             <ExtensionPage key={ext.id} ext={ext} onSaved={reloadExts} />

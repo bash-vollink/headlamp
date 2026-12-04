@@ -200,7 +200,9 @@ streaming. Don't hard-code vendor-specific endpoints or fields.
 - **The Settings window** (label `settings`) is the exception: a normal, activating
   window created on demand by `settings::open_page` and destroyed on close. Events for
   it go through `emit_to("settings", …)` or `emit` (both windows); the panel's events
-  use `emit_to(panel::LABEL, …)`. Its capability is in `capabilities/default.json`.
+  use `emit_to(panel::LABEL, …)`. Its capabilities are in `capabilities/default.json` and `capabilities/settings.json`
+  (window dragging: the title bar is an overlay, so `data-tauri-drag-region` strips need
+  `core:window:allow-start-dragging`).
 - **The window is never closed or reloaded.** It's created hidden and toggled with
   show/hide so showing is instant. The UI resets its state on `panel:hidden`.
 - The panel is **non-activating** (`StyleMask::nonactivating_panel`): it takes

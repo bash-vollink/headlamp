@@ -738,6 +738,7 @@ html.settings-html #root {
 .sidebar-drag {
   flex: none;
   height: 44px;
+  margin: 0 -10px;
 }
 
 .side-item {
@@ -805,12 +806,17 @@ html.settings-html #root {
   flex-direction: column;
 }
 
+.main-drag {
+  flex: none;
+  height: 28px;
+}
+
 .settings-page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 18px 24px 0;
+  padding: 0 24px;
 }
 
 .settings-page.scroll {
