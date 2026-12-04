@@ -101,7 +101,7 @@ tests, builds, signs, notarizes, signs the update and creates the release:
 ```bash
 scripts/version.sh minor
 git commit -am "Release $(node -p 'require("./package.json").version')"
-git tag "v$(node -p 'require("./package.json").version')" && git push --follow-tags
+git tag -a "v$(node -p 'require("./package.json").version')" -m Release && git push --follow-tags
 ```
 
 `scripts/build.sh --release` makes the same update files locally

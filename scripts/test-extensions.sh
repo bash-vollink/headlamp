@@ -11,5 +11,5 @@ done
 for s in authenticator remember-session not-installed not-logged-in own-session own-session-invalid; do
   "$HL" ext test extensions/bitwarden --script "extensions/bitwarden/test/$s.json" | tail -1
 done
-node --test extensions/bitwarden/test/*.test.ts 2>&1 | grep -E "^ℹ (pass|fail)"
+node --test --test-reporter=spec extensions/bitwarden/test/*.test.ts 2>&1 | tail -n 8
 echo "all extension tests passed"
