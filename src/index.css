@@ -1038,3 +1038,21 @@ html.settings-html #root {
   background: rgba(255, 211, 107, 0.18);
   color: var(--accent);
 }
+
+.btn.small {
+  padding: 1px 8px;
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.side-spacer {
+  flex: 1;
+}
+
+.side-version {
+  padding: 6px 10px 0;
+  font-size: 11px;
+  color: var(--muted, rgba(255, 255, 255, 0.45));
+  user-select: text;
+  -webkit-user-select: text;
+}

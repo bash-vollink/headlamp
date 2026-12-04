@@ -7,6 +7,10 @@
 #   scripts/build.sh --no-notarize   skip notarization (local testing only)
 #   scripts/build.sh --skip-build    re-sign/notarize the existing bundle
 #
+# Version: package.json's version (bump with scripts/version.sh). Build number
+# (CFBundleVersion): the git commit count; uncommitted changes add "-dirty" to the
+# commit shown in the app.
+#
 # Env: HEADLAMP_SIGN_IDENTITY  codesigning identity (SHA-1 or name); default: the
 #                              only "Developer ID Application" identity
 #      HEADLAMP_NOTARY_PROFILE notarytool keychain profile (default bv-notary)
@@ -20,7 +24,7 @@ for a in "$@"; do
     --install) INSTALL=1 ;;
     --no-notarize) NOTARIZE=0 ;;
     --skip-build) BUILD=0 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -54,11 +58,19 @@ $ids"
 fi
 
 # --- build --------------------------------------------------------------------
+VERSION=$(node -p 'require("./package.json").version')
+export HEADLAMP_BUILD
+HEADLAMP_BUILD=$(git rev-list --count HEAD)
+export HEADLAMP_COMMIT
+HEADLAMP_COMMIT=$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || echo -dirty)
 if [[ $BUILD -eq 1 ]]; then
-  step "Building release app"
-  npm run tauri build -- --bundles app
+  step "Building release app $VERSION (build $HEADLAMP_BUILD, $HEADLAMP_COMMIT)"
+  npm run tauri build -- --bundles app \
+    --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$HEADLAMP_BUILD\"}}}"
 fi
 [[ -d $APP ]] || die "$APP not found (build first, or drop --skip-build)"
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
+echo "bundle: version $(plist CFBundleShortVersionString), build $(plist CFBundleVersion)"
 
 # --- sign (inside out) ----------------------------------------------------------
 step "Signing"

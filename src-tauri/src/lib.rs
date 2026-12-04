@@ -9,6 +9,7 @@ mod config;
 pub mod extensions;
 mod frecency;
 mod hotkey;
+mod hyper;
 mod metrics;
 mod panel;
 mod platform;
@@ -16,6 +17,7 @@ mod providers;
 mod search;
 mod settings;
 mod tray;
+mod version;
 mod windows;
 
 use parking_lot::{Mutex, RwLock};
@@ -47,6 +49,12 @@ pub struct AppState {
     pub windows: Arc<windows::WindowsProvider>,
     /// Inline answers (settings update its options live).
     pub answers: Arc<answers::AnswersProvider>,
+}
+
+/// `headlamp --version`
+pub fn print_version() {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "Headlamp {}", version::long());
 }
 
 pub fn run() {
@@ -81,6 +89,8 @@ pub fn run() {
             settings::settings_set_action_shortcut,
             settings::hotkeys_suspend,
             settings::settings_set_answers,
+            settings::settings_set_hyper,
+            settings::settings_request_accessibility,
             settings::settings_extensions,
             settings::settings_close,
             settings::settings_save_extension_prefs,
@@ -120,6 +130,17 @@ pub fn run() {
                 &app.path().app_data_dir()?,
             );
             let answers = answers::AnswersProvider::new(config.answers.clone());
+            if config.hyper.enabled {
+                let hyper = config.hyper.clone();
+                std::thread::spawn(move || {
+                    let _ = hyper::apply(&hyper);
+                });
+            } else {
+                // Clean up a mapping left behind if Headlamp didn't quit cleanly.
+                std::thread::spawn(|| {
+                    let _ = hyper::apply(&Default::default());
+                });
+            }
             let registry = Registry::new(vec![
                 apps.clone(),
                 ext_provider,
@@ -160,6 +181,7 @@ pub fn run() {
                 && let Some(state) = app.try_state::<AppState>()
             {
                 state.extensions.runtime().stop_all();
+                hyper::shutdown();
             }
         });
 }

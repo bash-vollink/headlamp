@@ -62,6 +62,23 @@ across rebuilds (after you grant them once for the signed app).
 `npm run tauri build` alone still produces an unsigned
 `src-tauri/target/release/bundle/macos/Headlamp.app`.
 
+### Versions and build numbers
+
+The version (semver, `CFBundleShortVersionString`) is in `package.json`,
+`src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`; a test checks they agree.
+Change it with:
+
+```bash
+scripts/version.sh            # show version and build number
+scripts/version.sh patch      # or minor, major, or an exact X.Y.Z
+```
+
+The build number (`CFBundleVersion`) is the git commit count, set by
+`scripts/build.sh`, so every committed build has a higher one. The app shows both
+(plus the commit, with `-dirty` for uncommitted changes) at the bottom of the
+Settings sidebar, in the menu bar menu, and with `headlamp --version`. Builds made
+without build.sh say "dev build".
+
 ## Use
 
 | Key | Action |
@@ -99,7 +116,7 @@ Settings (below); other fields need a restart after editing.
 
 Open **Headlamp Settings** from the search, with **⌘,** in the panel, or from the menu
 bar icon. It's a normal window with a sidebar: Global Hotkeys, Keyboard Shortcuts,
-Answers, and a page per extension (its preferences, a hotkey for each of its commands,
+Hyper Key, Answers, and a page per extension (its preferences, a hotkey for each of its commands,
 its permissions). Changes are saved to `config.json` (extension preferences to
 `extension-preferences.json`, secrets to the Keychain) and apply immediately. ⌘W closes
 it, ⌃Tab moves between pages.
@@ -115,6 +132,15 @@ it, ⌃Tab moves between pages.
   Settings ⌘,, next/previous item ⌃N/⌃P, retry ⌘R) and every action shortcut of
   extensions and built-in features (they appear after you've seen them once). ⌘⌫
   resets a row to its default. Arrows, Enter and Esc are fixed.
+
+- **Hyper Key**: turns one key (Caps Lock by default, or Right ⌘/⌥/⌃/⇧) into
+  ⌃⌥⇧⌘ (or ⌃⌥⌘ with *Include Shift* off). Record hotkeys while holding it; they show as
+  ✦ (e.g. ✦T) and don't clash with app shortcuts. A quick press alone toggles Caps Lock,
+  sends Escape, or does nothing. Needs Accessibility permission (the page offers the
+  prompt). Headlamp maps the key to F18 with `hidutil` (keeping your other key
+  mappings) and turns F18 into the modifiers with an event tap; the mapping is removed
+  when you turn it off or quit Headlamp, and cleaned up on the next start after a crash.
+  Config: `hyper` = `{"enabled", "key", "include_shift", "alone"}`.
 
 In `config.json`: `hotkey`, `clipboard.hotkey`, `window_hotkeys` (window commands),
 `command_hotkeys` (global id → shortcut, e.g. `"ext:bitwarden/search": "Cmd+Alt+B"`),

@@ -11,16 +11,26 @@ import { formatGlobal, formatShortcut, matchesShortcut, recordKey } from '../lib
 import { Icon } from './Icon'
 import { key } from '../lib/keymap'
 
-type ListTab = 'hotkeys' | 'shortcuts' | 'answers'
+type ListTab = 'hotkeys' | 'shortcuts' | 'hyper' | 'answers'
 /** A list page, or `ext:<extension id>`. */
 type Page = ListTab | `ext:${string}`
 const LIST_PAGES: [ListTab, string, string][] = [
   ['hotkeys', 'Global Hotkeys', '⌨️'],
   ['shortcuts', 'Keyboard Shortcuts', '⌘'],
+  ['hyper', 'Hyper Key', '✦'],
   ['answers', 'Answers', '🧮'],
 ]
 
 type AnswerOption = 'distanceUnit' | 'onlineFallback' | 'driving'
+type HyperOption = 'hyperEnabled' | 'hyperKey' | 'hyperShift' | 'hyperAlone'
+type Option = AnswerOption | HyperOption
+
+/** The entry after `current` in a [value, label] list (wrapping). */
+function nextOf(list: [string, string][], current: string): string {
+  const i = list.findIndex(([v]) => v === current)
+  return list[(i + 1) % list.length][0]
+}
+const labelOf = (list: [string, string][], v: string) => list.find(([k]) => k === v)?.[1] ?? v
 
 type Row =
   | { type: 'command'; id: string; title: string; subtitle: string | null; icon: string | null; value: string | null; section: string }
@@ -35,7 +45,7 @@ type Row =
       defaultValue: Shortcut | null
       section: string
     }
-  | { type: 'option'; id: AnswerOption; title: string; subtitle: string | null; value: string; section: string }
+  | { type: 'option'; id: Option; title: string; subtitle: string | null; value: string; section: string }
 
 const REMOVE: Shortcut = { key: 'backspace', modifiers: ['ctrl'] }
 const RESET: Shortcut = { key: 'backspace', modifiers: ['cmd'] }
@@ -70,6 +80,44 @@ function ListPage({ tab }: { tab: ListTab }) {
         value: c.hotkey,
         section: c.id === 'launcher' ? 'Launcher' : c.kind === 'Application' ? 'Applications' : 'Commands',
       }))
+    }
+    if (tab === 'hyper') {
+      const h = data.hyper
+      const rows: Row[] = [
+        {
+          type: 'option' as const,
+          id: 'hyperEnabled' as const,
+          title: 'Hyper Key',
+          subtitle: `Hold ${labelOf(h.keys, h.key)} to press ${h.includeShift ? '⌃⌥⇧⌘' : '⌃⌥⌘'} at once`,
+          value: h.enabled ? 'On' : 'Off',
+          section: 'Hyper Key',
+        },
+        {
+          type: 'option' as const,
+          id: 'hyperKey' as const,
+          title: 'Key',
+          subtitle: 'The key that becomes Hyper',
+          value: labelOf(h.keys, h.key),
+          section: 'Hyper Key',
+        },
+        {
+          type: 'option' as const,
+          id: 'hyperShift' as const,
+          title: 'Include Shift',
+          subtitle: 'On: ⌃⌥⇧⌘. Off: ⌃⌥⌘, so Hyper+Shift is a separate combination',
+          value: h.includeShift ? 'On' : 'Off',
+          section: 'Hyper Key',
+        },
+        {
+          type: 'option' as const,
+          id: 'hyperAlone' as const,
+          title: 'Pressing it alone',
+          subtitle: 'A quick press and release with no other key',
+          value: labelOf(h.aloneOptions, h.alone),
+          section: 'Hyper Key',
+        },
+      ]
+      return rows
     }
     if (tab === 'answers') {
       const a = data.answers
@@ -158,13 +206,22 @@ function ListPage({ tab }: { tab: ListTab }) {
   )
 
   const toggleOption = useCallback(
-    async (id: AnswerOption) => {
+    async (id: Option) => {
       if (!data) return
-      const a = { ...data.answers }
-      if (id === 'distanceUnit') a.distanceUnit = a.distanceUnit === 'km' ? 'mi' : 'km'
-      else a[id] = !a[id]
       try {
-        await ipc.settingsSetAnswers(a)
+        if (id.startsWith('hyper')) {
+          const h = { ...data.hyper }
+          if (id === 'hyperEnabled') h.enabled = !h.enabled
+          else if (id === 'hyperShift') h.includeShift = !h.includeShift
+          else if (id === 'hyperKey') h.key = nextOf(h.keys, h.key)
+          else h.alone = nextOf(h.aloneOptions, h.alone)
+          await ipc.settingsSetHyper(h)
+        } else {
+          const a = { ...data.answers }
+          if (id === 'distanceUnit') a.distanceUnit = a.distanceUnit === 'km' ? 'mi' : 'km'
+          else a[id as 'onlineFallback' | 'driving'] = !a[id as 'onlineFallback' | 'driving']
+          await ipc.settingsSetAnswers(a)
+        }
         setMessage(null)
       } catch (e) {
         setMessage({ error: true, text: String(e) })
@@ -240,7 +297,7 @@ function ListPage({ tab }: { tab: ListTab }) {
         ref={inputRef}
         className="settings-search"
         value={query}
-        placeholder={tab === 'hotkeys' ? 'Search commands and apps…' : tab === 'answers' ? 'Search options…' : 'Search shortcuts…'}
+        placeholder={tab === 'hotkeys' ? 'Search commands and apps…' : tab === 'answers' || tab === 'hyper' ? 'Search options…' : 'Search shortcuts…'}
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="off"
@@ -262,6 +319,7 @@ function ListPage({ tab }: { tab: ListTab }) {
           anywhere unless you turn on an online option.
         </div>
       )}
+      {tab === 'hyper' && !query && data && <HyperNote h={data.hyper} onRetry={reload} />}
       {tab === 'shortcuts' && !query && (
         <div className="settings-note">
           Extension and feature actions appear here after you've seen them once. Arrows, Enter and Esc are fixed.
@@ -320,6 +378,43 @@ function ListPage({ tab }: { tab: ListTab }) {
   )
 }
 
+function HyperNote({ h, onRetry }: { h: ipc.HyperSettings; onRetry: () => void }) {
+  if (h.enabled && h.problem) {
+    return (
+      <div className="settings-note error">
+        {h.problem}
+        {!h.trusted && (
+          <>
+            {' '}
+            <button
+              className="btn small"
+              onClick={() => {
+                void ipc.settingsRequestAccessibility()
+              }}
+            >
+              Open Accessibility Settings
+            </button>
+          </>
+        )}{' '}
+        <button
+          className="btn small"
+          onClick={() => {
+            void ipc.settingsSetHyper(h).finally(onRetry)
+          }}
+        >
+          Try Again
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="settings-note">
+      {h.enabled && h.active ? 'On. ' : ''}Record any hotkey while holding the Hyper Key and it shows as ✦ (for example ✦T). Hyper
+      combinations don't clash with app shortcuts. The key works normally again when Headlamp quits or this is off.
+    </div>
+  )
+}
+
 function ShortcutCell({ row, recording }: { row: Row; recording: boolean }) {
   if (recording) return <span className="kbd-cell recording">Press keys…</span>
   if (row.type === 'option') return <span className="kbd-cell">{row.value}</span>
@@ -338,6 +433,10 @@ export function SettingsWindow() {
     return () => void un.then((f) => f())
   }, [])
   const [exts, setExts] = useState<ipc.SettingsExtensions | null>(null)
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    void ipc.settingsGet().then((d) => setVersion(d.version), () => {})
+  }, [])
   const reloadExts = useCallback(() => {
     void ipc.settingsExtensions().then(setExts, () => {})
   }, [])
@@ -380,6 +479,8 @@ export function SettingsWindow() {
           </button>
         ))}
         {exts && exts.extensions.length === 0 && <div className="side-empty">No extensions installed</div>}
+        <div className="side-spacer" />
+        {version && <div className="side-version">Headlamp {version}</div>}
         {exts && exts.loadErrors.length > 0 && (
           <div className="side-empty error" title={exts.loadErrors.map((e) => `${e.dir}: ${e.errors.join('; ')}`).join('\n')}>
             ⚠️ {exts.loadErrors.length} failed to load

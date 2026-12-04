@@ -57,6 +57,13 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let _ = CLIP_ITEM.set(clip.clone());
     let config = MenuItem::with_id(app, "config", "Open Config Folder", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Headlamp", true, Some("CmdOrCtrl+Q"))?;
+    let about = MenuItem::with_id(
+        app,
+        "version",
+        format!("Headlamp {}", crate::version::short()),
+        false,
+        None::<&str>,
+    )?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
@@ -68,6 +75,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             &rescan,
             &config,
             &sep()?,
+            &about,
             &quit,
         ],
     )?;

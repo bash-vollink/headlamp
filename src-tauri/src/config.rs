@@ -49,6 +49,31 @@ pub struct Config {
     pub action_shortcuts: BTreeMap<String, Option<Value>>,
     /// Inline answers in the main search (math, units, distances).
     pub answers: AnswersConfig,
+    /// Hyper Key: one key (Caps Lock by default) that acts as ⌃⌥⇧⌘.
+    pub hyper: HyperConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HyperConfig {
+    pub enabled: bool,
+    /// "caps_lock", "right_command", "right_option", "right_control" or "right_shift".
+    pub key: String,
+    /// ⌃⌥⇧⌘ when true, ⌃⌥⌘ when false.
+    pub include_shift: bool,
+    /// What a quick press of the key alone does: "caps_lock", "escape" or "none".
+    pub alone: String,
+}
+
+impl Default for HyperConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            key: "caps_lock".into(),
+            include_shift: true,
+            alone: "caps_lock".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,6 +186,7 @@ impl Default for Config {
             keymap: Default::default(),
             action_shortcuts: Default::default(),
             answers: AnswersConfig::default(),
+            hyper: HyperConfig::default(),
         }
     }
 }

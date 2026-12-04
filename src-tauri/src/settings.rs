@@ -176,6 +176,23 @@ pub struct SettingsData {
     /// Set when HEADLAMP_HOTKEY overrides config (dev builds).
     env_override: Option<String>,
     answers: AnswersSettings,
+    hyper: HyperSettings,
+    /// "0.2.0 (build 57, abc1234)"
+    version: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HyperSettings {
+    enabled: bool,
+    key: String,
+    include_shift: bool,
+    alone: String,
+    active: bool,
+    problem: Option<String>,
+    trusted: bool,
+    keys: Vec<(&'static str, &'static str)>,
+    alone_options: Vec<(&'static str, &'static str)>,
 }
 
 #[derive(Serialize)]
@@ -254,6 +271,18 @@ fn data(state: &AppState) -> SettingsData {
             online_fallback: cfg.answers.online_fallback,
             driving: cfg.answers.driving,
         },
+        hyper: HyperSettings {
+            enabled: cfg.hyper.enabled,
+            key: cfg.hyper.key.clone(),
+            include_shift: cfg.hyper.include_shift,
+            alone: cfg.hyper.alone.clone(),
+            active: crate::hyper::is_active(),
+            problem: crate::hyper::problem(),
+            trusted: crate::platform::paste::is_trusted(),
+            keys: crate::hyper::KEYS.iter().map(|k| (k.0, k.1)).collect(),
+            alone_options: crate::hyper::ALONE.to_vec(),
+        },
+        version: crate::version::long(),
     }
 }
 
@@ -261,20 +290,28 @@ fn data(state: &AppState) -> SettingsData {
 fn persist(app: &AppHandle, state: &AppState) -> Result<(), String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     state.config.read().save(&dir)?;
-    let _ = app.emit_to(
-        panel::LABEL,
-        "settings:changed",
-        keymap_payload(&state.config.read()),
-    );
+    let _ = app.emit("settings:changed", keymap_payload(&state.config.read()));
     Ok(())
 }
 
 /// `{name: shortcut}` for the UI's in-app keys.
+/// Also carries `hyper`: the Hyper Key's modifiers while it's on (labels show
+/// them as ✦), else null.
 pub fn keymap_payload(cfg: &Config) -> serde_json::Map<String, Value> {
-    cfg.keymap_resolved()
+    let mut m: serde_json::Map<String, Value> = cfg
+        .keymap_resolved()
         .into_iter()
         .map(|(id, _, v)| (id.to_owned(), v))
-        .collect()
+        .collect();
+    let hyper = cfg.hyper.enabled.then(|| {
+        let mut mods = vec!["ctrl", "opt", "cmd"];
+        if cfg.hyper.include_shift {
+            mods.push("shift");
+        }
+        serde_json::json!({ "key": "", "modifiers": mods })
+    });
+    m.insert("hyper".into(), hyper.unwrap_or(Value::Null));
+    m
 }
 
 #[tauri::command]
@@ -412,6 +449,45 @@ pub fn settings_set_answers(
     };
     state.answers.update(answers);
     persist(&app, &state)
+}
+
+/// Change the Hyper Key. Applies at once (key mapping + event tap); a problem
+/// (usually missing Accessibility permission) is returned and also shown in Settings.
+#[tauri::command]
+pub async fn settings_set_hyper(
+    app: AppHandle,
+    enabled: bool,
+    key: String,
+    include_shift: bool,
+    alone: String,
+) -> Result<(), String> {
+    if !crate::hyper::is_valid_key(&key) {
+        return Err(format!("unknown Hyper Key {key:?}"));
+    }
+    if !crate::hyper::is_valid_alone(&alone) {
+        return Err(format!("unknown option {alone:?}"));
+    }
+    let state = app.state::<AppState>();
+    let hyper = {
+        let mut cfg = state.config.write();
+        cfg.hyper = crate::config::HyperConfig {
+            enabled,
+            key,
+            include_shift,
+            alone,
+        };
+        cfg.hyper.clone()
+    };
+    persist(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || crate::hyper::apply(&hyper))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Show macOS's Accessibility prompt (for paste and the Hyper Key).
+#[tauri::command]
+pub fn settings_request_accessibility() {
+    crate::platform::paste::request_trust();
 }
 
 fn edit_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {

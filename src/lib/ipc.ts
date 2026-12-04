@@ -124,6 +124,7 @@ export const onExtToast = (cb: (t: ToastEvent) => void): Promise<UnlistenFn> =>
 
 // ---------------------------------------------------------------- settings
 /** In-app keys by name (actions-menu, settings, next, previous, retry). */
+/** In-app keys by name; `hyper` holds the Hyper Key's modifiers (or null when off). */
 export type Keymap = Record<string, Shortcut>
 
 export interface SettingsCommand {
@@ -156,6 +157,22 @@ export interface SettingsData {
   hotkeyErrors: [string, string][]
   envOverride: string | null
   answers: AnswersSettings
+  hyper: HyperSettings
+  /** "0.2.0 (build 57, abc1234)" */
+  version: string
+}
+export interface HyperSettings {
+  enabled: boolean
+  key: string
+  includeShift: boolean
+  alone: string
+  /** The key mapping and event tap are working right now. */
+  active: boolean
+  problem: string | null
+  /** Accessibility permission granted. */
+  trusted: boolean
+  keys: [string, string][]
+  aloneOptions: [string, string][]
 }
 export interface AnswersSettings {
   distanceUnit: 'mi' | 'km'
@@ -172,6 +189,9 @@ export const settingsSetKeymap = (id: string, shortcut: Shortcut | null) =>
 export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null, reset: boolean) =>
   invoke<void>('settings_set_action_shortcut', { key, shortcut, reset })
 export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings_set_answers', { ...a })
+export const settingsSetHyper = (h: Pick<HyperSettings, 'enabled' | 'key' | 'includeShift' | 'alone'>) =>
+  invoke<void>('settings_set_hyper', { enabled: h.enabled, key: h.key, includeShift: h.includeShift, alone: h.alone })
+export const settingsRequestAccessibility = () => invoke<void>('settings_request_accessibility')
 export interface SettingsPref {
   id: string
   title: string

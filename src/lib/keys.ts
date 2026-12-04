@@ -66,16 +66,28 @@ const GLYPH: Record<string, string> = {
   right: '→',
 }
 
+// Hyper Key: while it's on, labels show its modifier combination as ✦.
+const HYPER = '✦'
+let hyperGlyphs: Set<string> | null = null
+const MOD_GLYPH: Record<string, string> = { ctrl: '⌃', opt: '⌥', shift: '⇧', cmd: '⌘' }
+
+/** Called with the Hyper Key's modifiers (["ctrl","opt","cmd","shift"]) or null when it's off. */
+export function setHyperModifiers(mods: string[] | null) {
+  hyperGlyphs = mods && mods.length ? new Set(mods.map((m) => MOD_GLYPH[m]).filter(Boolean)) : null
+}
+
+/** "⌃⌥⇧⌘" → "✦" (and "⌃⌥⇧⌘" with a ⌃⌥⌘ hyper → "✦⇧"). */
+function modPrefix(glyphs: Set<string>): string {
+  const ordered = ['⌃', '⌥', '⇧', '⌘'].filter((g) => glyphs.has(g))
+  if (hyperGlyphs && [...hyperGlyphs].every((g) => glyphs.has(g))) {
+    return HYPER + ordered.filter((g) => !hyperGlyphs!.has(g)).join('')
+  }
+  return ordered.join('')
+}
+
 export function formatShortcut(s: Shortcut): string {
-  const m = s.modifiers ?? []
-  const order: [string, string][] = [
-    ['ctrl', '⌃'],
-    ['opt', '⌥'],
-    ['shift', '⇧'],
-    ['cmd', '⌘'],
-  ]
-  const prefix = order.filter(([k]) => m.includes(k as never)).map(([, g]) => g).join('')
-  return prefix + (GLYPH[s.key.toLowerCase()] ?? s.key.toUpperCase())
+  const m = new Set((s.modifiers ?? []).map((k) => MOD_GLYPH[k]))
+  return modPrefix(m) + (GLYPH[s.key.toLowerCase()] ?? s.key.toUpperCase())
 }
 
 // ------------------------------------------------- global hotkeys ("Cmd+Shift+V")
@@ -127,7 +139,7 @@ export function formatGlobal(text: string | null | undefined): string {
   const parts = text.split('+').map((p) => p.trim())
   const key = parts.pop() ?? ''
   const mods = new Set(parts.map((p) => GLOBAL_MODS[p.toLowerCase()] ?? p))
-  const prefix = ['⌃', '⌥', '⇧', '⌘'].filter((g) => mods.has(g)).join('')
+  const prefix = modPrefix(mods)
   const k = key.replace(/^Key(?=[A-Z]$)/, '').replace(/^Digit(?=\d$)/, '')
   return prefix + (GLOBAL_KEYS[k.toLowerCase()] ?? (k.length === 1 ? k.toUpperCase() : k))
 }

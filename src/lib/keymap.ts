@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import * as ipc from './ipc'
 import type { Keymap, Shortcut } from './ipc'
+import { setHyperModifiers } from './keys'
 
 const DEFAULTS: Keymap = {
   'actions-menu': { key: 'k', modifiers: ['cmd'] },
@@ -16,7 +17,9 @@ let current: Keymap = DEFAULTS
 const listeners = new Set<() => void>()
 
 function set(k: Keymap) {
-  current = { ...DEFAULTS, ...k }
+  const { hyper, ...rest } = k as Record<string, Shortcut | null>
+  setHyperModifiers(hyper?.modifiers ?? null)
+  current = { ...DEFAULTS, ...(rest as Keymap) }
   listeners.forEach((l) => l())
 }
 
