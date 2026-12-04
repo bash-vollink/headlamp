@@ -52,7 +52,7 @@ Raw:
 
 For slow backends (network, CLI), keep the latest query in a variable and drop results
 for older queries. Render `isLoading: true` while you wait. See
-[`quick-math-py`](../../extensions/examples/quick-math-py/main.py) for raw Python.
+[`unicode-py`](../../extensions/examples/unicode-py/main.py) for raw Python.
 
 ## Loading state and async data
 

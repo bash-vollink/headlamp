@@ -99,7 +99,7 @@ src-tauri/
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
   sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py
-  examples/                   hello-ts, quick-math-py (raw), hello-py-helper; each has test/harness.json
+  examples/                   hello-ts, unicode-py (raw), hello-py-helper; each has test/harness.json
   bitwarden/                  first real extension (bw CLI), with test/mock-bw
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
 docs/extensions/              agent-oriented extension docs

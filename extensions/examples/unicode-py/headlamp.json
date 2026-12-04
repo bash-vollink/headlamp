@@ -1,0 +1,13 @@
+{
+  "$schema": "../../schema/protocol.schema.json#/$defs/Manifest",
+  "id": "unicode-py",
+  "name": "Unicode Search (Python)",
+  "version": "1.0.0",
+  "description": "Example extension in plain Python with raw JSON-RPC (no SDK): live-search list of Unicode characters by name.",
+  "icon": "🔣",
+  "run": { "command": "python3", "args": ["-u", "main.py"] },
+  "commands": [
+    { "id": "search", "title": "Search Unicode Characters", "subtitle": "Find a character by name and copy it", "keywords": ["unicode", "symbol", "emoji", "character"], "mode": "view" }
+  ],
+  "capabilities": ["clipboard"]
+}

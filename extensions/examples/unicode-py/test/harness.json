@@ -1,0 +1,15 @@
+{
+  "steps": [
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/filtering", "equals": "extension" } },
+    { "query": "snowman" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/id", "equals": "U+2603" } },
+    { "query": "zzzz qqqq" },
+    { "expect": { "method": "ui/render", "path": "/view/emptyView/title", "equals": "No characters found" } },
+    { "query": "euro sign" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/title", "equals": "Euro Sign" } },
+    { "action": "copy", "item": "U+20AC" },
+    { "expect": { "method": "clipboard/copy", "path": "/text", "equals": "€" } },
+    { "expect": { "method": "panel/close" } }
+  ]
+}

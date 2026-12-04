@@ -409,5 +409,5 @@ time, and again after Headlamp is rebuilt (unsigned builds).
 
 ## Minimal raw extension (Python, no SDK)
 
-See [`extensions/examples/quick-math-py/main.py`](../../extensions/examples/quick-math-py/main.py)
-for a complete live-search extension in about 80 lines, and [guide.md](guide.md#2b-python-no-sdk).
+See [`extensions/examples/unicode-py/main.py`](../../extensions/examples/unicode-py/main.py)
+for a complete live-search extension in about 100 lines, and [guide.md](guide.md#2b-python-no-sdk).

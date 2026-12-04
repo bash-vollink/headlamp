@@ -41,7 +41,7 @@ Raw JSON-RPC needs nothing but a JSON library. To save some typing:
 | Folder | Shows |
 | --- | --- |
 | [`extensions/examples/hello-ts`](../../extensions/examples/hello-ts) | TypeScript SDK: list with sections, detail, form, storage, a no-view command |
-| [`extensions/examples/quick-math-py`](../../extensions/examples/quick-math-py) | Plain Python, raw JSON-RPC, no SDK: live search (`filtering: "extension"`) |
+| [`extensions/examples/unicode-py`](../../extensions/examples/unicode-py) | Plain Python, raw JSON-RPC, no SDK: live search (`filtering: "extension"`) over Unicode character names |
 | [`extensions/examples/hello-py-helper`](../../extensions/examples/hello-py-helper) | Python helper: storage, Keychain secrets, push/pop, errors |
 | [`extensions/bitwarden`](../../extensions/bitwarden) | A real extension: wraps a CLI, unlock form, concealed copies, paste, mock-based tests |
 

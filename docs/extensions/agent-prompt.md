@@ -18,7 +18,7 @@ line. Read these before writing code (paths are relative to the Headlamp repo,
 4. docs/extensions/cookbook.md      - recipes: live search, forms, secrets, clipboard, CLI wrapping
 5. docs/extensions/testing.md       - the headless test harness
 6. extensions/schema/protocol.schema.json - the source of truth; every message is validated against it
-Examples: extensions/examples/hello-ts (TS SDK), extensions/examples/quick-math-py
+Examples: extensions/examples/hello-ts (TS SDK), extensions/examples/unicode-py
 (raw JSON-RPC), extensions/bitwarden (a real CLI wrapper with mock-based tests).
 
 Requirements:
