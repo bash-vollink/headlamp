@@ -47,6 +47,7 @@ pub trait Host: Send + Sync + 'static {
         ext: &Extension,
         target: &str,
         application: Option<&str>,
+        background: bool,
     ) -> Result<(), RpcError>;
     fn storage_get(&self, ext: &Extension, key: &str) -> Result<Value, RpcError>;
     fn storage_set(&self, ext: &Extension, key: &str, value: Value) -> Result<(), RpcError>;

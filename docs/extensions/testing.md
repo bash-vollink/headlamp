@@ -128,7 +128,7 @@ An `expect` looks at all messages the extension sent **since the last step that 
 ## Testing an extension that wraps a tool
 
 Put a fake tool in `test/` and point the path preference at it. The Bitwarden extension's
-[`test/mock-bw/bw`](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/test/mock-bw/bw) mimics `bw status`,
+[`test/mock-bw/bw`](https://github.com/bash-vollink/headlamp-extensions/blob/main/bitwarden/test/mock-bw/bw) mimics `bw status`,
 `unlock`, `list items`, `get totp` and so on. It also fails loudly if the master password
 ever shows up in its arguments. Separate scripts cover separate states:
 
@@ -143,8 +143,8 @@ headlamp ext test . --script test/not-logged-in.json
 The template's `.github/workflows/test.yml` (from `headlamp ext new`) downloads the
 latest Headlamp release on a macOS runner and runs `ext validate` and `ext test`. Copy
 it into an existing extension repository, adding one `ext test --script` line per extra
-script. [headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden) does this
-with a `scripts/test.sh` that runs every script.
+script. [headlamp-extensions](https://github.com/bash-vollink/headlamp-extensions) holds several extensions and its
+`scripts/test.sh` runs every `test/*.json` script and unit test of each.
 
 ## Checking failure handling
 

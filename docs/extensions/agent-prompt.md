@@ -20,7 +20,7 @@ line. Read these before writing code (paths are relative to the Headlamp repo,
    docs/extensions/publishing.md    - the template, and installing from git
 6. extensions/schema/protocol.schema.json - the source of truth; every message is validated against it
 Examples: extensions/examples/hello-ts (TS SDK), extensions/examples/unicode-py
-(raw JSON-RPC), and https://github.com/bash-vollink/headlamp-bitwarden (a real CLI wrapper with mock-based tests).
+(raw JSON-RPC), and https://github.com/bash-vollink/headlamp-extensions (bitwarden/: a CLI wrapper with mock-based tests; bear/: an app database read-only plus its URL scheme).
 
 Requirements:
 - Create the extension in <FOLDER, e.g. ~/Code/<id>> by running

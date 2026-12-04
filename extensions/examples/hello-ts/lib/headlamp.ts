@@ -59,7 +59,8 @@ export interface Context {
   closePanel(): void
   copy(text: string, opts?: { concealed?: boolean; clearAfterMs?: number }): Promise<void>
   paste(text: string, opts?: { concealed?: boolean; clearAfterMs?: number }): Promise<void>
-  open(target: string, application?: string): Promise<void>
+  /** Open a URL or file. `options.background`: don't bring the app forward (`open -g`). */
+  open(target: string, application?: string, options?: { background?: boolean }): Promise<void>
   storage: {
     get<T = unknown>(key: string): Promise<T | null>
     set(key: string, value: unknown): Promise<void>
@@ -167,7 +168,12 @@ export function run(def: ExtensionDefinition): void {
     },
     copy: (text, opts = {}) => request('clipboard/copy', { text, ...opts }),
     paste: (text, opts = {}) => request('clipboard/paste', { text, ...opts }),
-    open: (target, application) => request('open', application ? { target, application } : { target }),
+    open: (target, application, options) =>
+      request('open', {
+        target,
+        ...(application ? { application } : {}),
+        ...(options?.background ? { background: true } : {}),
+      }),
     storage: {
       get: async (k) => (await request<{ value: any }>('storage/get', { key: k })).value,
       set: (k, value) => request('storage/set', { key: k, value }),

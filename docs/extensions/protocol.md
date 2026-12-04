@@ -379,7 +379,10 @@ Headlamp asks macOS to prompt the user and returns error `-32003` (the text is s
 ```
 
 `target`: a URL with any scheme, or an absolute file path. `application`: optional app name
-or path. The panel stays open; send `panel/close` if you want it hidden.
+or path. `background: true` opens without bringing the app forward (`open -g`): use it for
+x-callback-url actions that should work silently, such as adding text to a note
+(`ctx.open(url, undefined, { background: true })` in the TS SDK, `ctx.open(url, background=True)`
+in Python). The panel stays open; send `panel/close` if you want it hidden.
 
 ### `storage/get`, `storage/set`, `storage/delete`: capability `storage`
 

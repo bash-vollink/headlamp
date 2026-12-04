@@ -207,6 +207,8 @@ export interface ClipboardCopyParams {
 export interface OpenParams {
   target: string
   application?: string
+  /** Open without bringing the app forward (`open -g`), e.g. silent x-callback-url actions. */
+  background?: boolean
 }
 
 export type HostToExtensionMethod =

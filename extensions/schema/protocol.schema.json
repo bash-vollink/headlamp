@@ -365,7 +365,8 @@
       "additionalProperties": false,
       "properties": {
         "target": { "type": "string", "description": "A URL (https://, mailto:, any scheme) or an absolute file path." },
-        "application": { "type": "string", "description": "Optional app name or path to open it with." }
+        "application": { "type": "string", "description": "Optional app name or path to open it with." },
+        "background": { "type": "boolean", "description": "Open without bringing the app forward (open -g), e.g. for x-callback-url actions that work silently. Default false." }
       }
     },
     "KeyParams": {

@@ -5,8 +5,8 @@ Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
 
 Status: application search, plus an **extension system**: extensions in any
 language, speaking JSON-RPC over stdio, with list/detail/form views and their own icons, installable
-from git repositories. The [Bitwarden extension](https://github.com/bash-vollink/headlamp-bitwarden) (vault search and a live
-authenticator) lives in its own repository. Clipboard history, window management and AI chat come
+from git repositories. [bash-vollink/headlamp-extensions](https://github.com/bash-vollink/headlamp-extensions) has Bear, Antinote and
+Bitwarden (vault search and a live authenticator) extensions. Clipboard history, window management and AI chat come
 later as *providers*; see [AGENTS.md](AGENTS.md).
 
 ## Requirements
@@ -373,8 +373,8 @@ action, ⌘K lists all actions and Esc goes back. Each extension gets a
 - Start a new one: **Settings → Extensions → Create Extension…**, or
   `headlamp ext new <dir> [--name "My Tool"] [--lang ts|python]`. It's a working,
   tested extension with CI; push it to GitHub and it's installable.
-- Bitwarden: `headlamp ext install bash-vollink/headlamp-bitwarden` (needs
-  `brew install bitwarden-cli` and `bw login`; see [its README](https://github.com/bash-vollink/headlamp-bitwarden)).
+- Bear, Antinote and Bitwarden: `headlamp ext install bash-vollink/headlamp-extensions --only bear,antinote,bitwarden`
+  (see [the repository](https://github.com/bash-vollink/headlamp-extensions) for what each needs).
 
 ## Tests and benchmarks
 

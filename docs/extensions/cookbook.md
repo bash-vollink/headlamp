@@ -222,7 +222,7 @@ A clock, a countdown or one-time codes: re-render on a timer while the view is o
 stop when `view/closed` arrives (panel hidden, Esc on the root, another command opened).
 Re-rendering keeps the user's search text and selection. Compute values when an action
 runs, not from what was last shown. Full example: the Bitwarden Authenticator
-([`index.ts` in headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/index.ts)).
+([`bitwarden/index.ts`](https://github.com/bash-vollink/headlamp-extensions/blob/main/bitwarden/index.ts)).
 
 ```ts
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -270,9 +270,31 @@ await ctx.storage.set('recent', [id, ...recent.filter((r) => r !== id)].slice(0,
 
 For large caches, write files in `ctx.supportPath` (also `HEADLAMP_SUPPORT_PATH`).
 
+## Working with a Mac app: its database and URL scheme
+
+Many apps keep their data in SQLite and take commands through a URL scheme
+(often x-callback-url). The [Bear extension](https://github.com/bash-vollink/headlamp-extensions/tree/main/bear)
+does both:
+
+- **Read** the database read-only with macOS's own `sqlite3` (nothing to install):
+  `execFile('/usr/bin/sqlite3', ['-readonly', '-json', dbPath, sql])`. Quote values by
+  doubling `'`, escape `%` and `_` in LIKE patterns, and look up anything that changes
+  between app versions (Core Data join tables like `Z_5TAGS`) instead of hard-coding it.
+  macOS asks the user once before Headlamp reads another app's container.
+- **Write** only through the app's URL scheme, so the app stays the only writer and
+  its sync keeps working. For actions that should happen silently (add text, archive),
+  open the URL in the background so the app doesn't come forward:
+
+```ts
+await ctx.open(`bear://x-callback-url/add-text?id=${id}&text=${encodeURIComponent(text)}&mode=append`, undefined, { background: true })
+```
+
+- **Test** against a small made-up database: commit `test/fixture.sql` and the
+  `.sqlite` built from it, and point a `dbPath` preference at it in `test/*.json`.
+
 ## Wrapping a CLI tool
 
-The pattern used by the [Bitwarden extension](https://github.com/bash-vollink/headlamp-bitwarden/blob/main/bw.ts):
+The pattern used by the [Bitwarden extension](https://github.com/bash-vollink/headlamp-extensions/blob/main/bitwarden/bw.ts):
 
 ```ts
 import { spawn } from 'node:child_process'

@@ -483,6 +483,7 @@ impl ExtProcess {
                     ext,
                     &s("target"),
                     p.get("application").and_then(Value::as_str),
+                    p.get("background").and_then(Value::as_bool).unwrap_or(false),
                 )
                 .map(|_| json!({})),
             "storage/get" => host

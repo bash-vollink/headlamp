@@ -1030,6 +1030,7 @@ impl Host for GuiHost {
         _ext: &Extension,
         target: &str,
         application: Option<&str>,
+        background: bool,
     ) -> Result<(), RpcError> {
         let looks_ok = target.starts_with('/')
             || target.split_once(':').is_some_and(|(s, _)| {
@@ -1044,6 +1045,9 @@ impl Host for GuiHost {
             ));
         }
         let mut cmd = std::process::Command::new("/usr/bin/open");
+        if background {
+            cmd.arg("-g");
+        }
         if let Some(app) = application {
             cmd.arg("-a").arg(app);
         }

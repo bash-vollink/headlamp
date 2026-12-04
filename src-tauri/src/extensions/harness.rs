@@ -575,12 +575,14 @@ impl Host for HarnessHost {
         _ext: &Extension,
         target: &str,
         application: Option<&str>,
+        background: bool,
     ) -> Result<(), RpcError> {
         self.out(format!(
-            "  effect: open {target}{}",
+            "  effect: open {target}{}{}",
             application
                 .map(|a| format!(" with {a}"))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if background { " (background)" } else { "" }
         ));
         Ok(())
     }

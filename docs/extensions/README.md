@@ -44,7 +44,8 @@ Raw JSON-RPC needs nothing but a JSON library. To save some typing:
 | [`extensions/examples/hello-ts`](../../extensions/examples/hello-ts) | TypeScript SDK: list with sections, detail, form, storage, a no-view command |
 | [`extensions/examples/unicode-py`](../../extensions/examples/unicode-py) | Plain Python, raw JSON-RPC, no SDK: live search (`filtering: "extension"`) over Unicode character names |
 | [`extensions/examples/hello-py-helper`](../../extensions/examples/hello-py-helper) | Python helper: storage, Keychain secrets, push/pop, errors |
-| [headlamp-bitwarden](https://github.com/bash-vollink/headlamp-bitwarden) (own repo) | A real extension: wraps a CLI, unlock form, concealed copies, paste, mock-based tests |
+| [headlamp-extensions/bitwarden](https://github.com/bash-vollink/headlamp-extensions/tree/main/bitwarden) (own repo) | A real extension: wraps a CLI, unlock form, concealed copies, paste, mock-based tests |
+| [headlamp-extensions/bear](https://github.com/bash-vollink/headlamp-extensions/tree/main/bear) | Reads an app's SQLite database read-only, writes through its x-callback-url API (background opens), live search with `#tag` filters, fixture-based tests |
 
 Each has a `test/harness.json` you can copy.
 

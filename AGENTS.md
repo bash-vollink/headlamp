@@ -200,7 +200,7 @@ pasteboard.
 2. Update `extensions/sdk/typescript/protocol.ts` by hand to match, then the SDKs
    (`headlamp.ts`, `headlamp.py`), then `npm run ext:sync-sdk` to copy the TS SDK
    into examples that vendor it (hello-ts). External extensions (e.g.
-   bash-vollink/headlamp-bitwarden) vendor their own copy; update them too.
+   bash-vollink/headlamp-extensions) vendor their own copy; update them too.
 3. Handle it in `process.rs` (incoming dispatch), `host.rs` (trait), `gui.rs` and
    `harness.rs` (both hosts), and the UI (`ipc.ts`, `ExtensionView.tsx`) if visible.
 4. Document it in `docs/extensions/protocol.md`, then run `npm run typecheck:ext`

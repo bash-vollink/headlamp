@@ -72,10 +72,12 @@ class Context:
             p["clearAfterMs"] = clear_after_ms
         return self._ext._request("clipboard/paste", p)
 
-    def open(self, target, application=None):
+    def open(self, target, application=None, background=False):
         p = {"target": target}
         if application:
             p["application"] = application
+        if background:
+            p["background"] = True
         return self._ext._request("open", p)
 
     def storage_get(self, key):
