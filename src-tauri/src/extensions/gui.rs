@@ -17,7 +17,8 @@ use crate::providers::Item;
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -222,6 +223,21 @@ pub struct GuiHost {
     file_lock: Mutex<()>,
     config_dir: PathBuf,
     data_dir: PathBuf,
+    /// User overrides of action shortcuts: "<source>#<action id>" → shortcut or null.
+    action_overrides: RwLock<BTreeMap<String, Option<Value>>>,
+    /// Actions seen in views (for the settings list), persisted to seen-actions.json.
+    seen_actions: Mutex<BTreeMap<String, SeenAction>>,
+}
+
+/// An action shown in some view, offered for remapping in Settings.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenAction {
+    /// Extension or feature name.
+    pub source_name: String,
+    pub title: String,
+    /// The shortcut the extension/feature itself declares.
+    pub default: Option<Value>,
 }
 
 impl GuiHost {
@@ -236,7 +252,61 @@ impl GuiHost {
             file_lock: Mutex::new(()),
             config_dir: app.path().app_config_dir().unwrap_or_default(),
             data_dir: app.path().app_data_dir().unwrap_or_default(),
+            action_overrides: RwLock::new(BTreeMap::new()),
+            seen_actions: Mutex::new(load_seen(app)),
         })
+    }
+
+    // ---------- user-remapped action shortcuts ----------
+
+    pub fn set_action_overrides(&self, map: BTreeMap<String, Option<Value>>) {
+        *self.action_overrides.write() = map;
+        self.emit_session();
+    }
+
+    pub fn seen_actions(&self) -> BTreeMap<String, SeenAction> {
+        self.seen_actions.lock().clone()
+    }
+
+    /// Remember the actions of a view (for Settings) and return a copy with the
+    /// user's shortcut overrides applied, or None if nothing changes.
+    fn remap_actions(&self, source: &str, source_name: &str, view: &Value) -> Option<Value> {
+        let mut found = Vec::new();
+        collect_actions(view, &mut found);
+        if !found.is_empty() {
+            let mut seen = self.seen_actions.lock();
+            let mut changed = false;
+            for a in found {
+                let Some(id) = a.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let entry = SeenAction {
+                    source_name: source_name.to_owned(),
+                    title: a
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or(id)
+                        .to_owned(),
+                    default: a.get("shortcut").cloned(),
+                };
+                let key = format!("{source}#{id}");
+                if seen.get(&key) != Some(&entry) {
+                    seen.insert(key, entry);
+                    changed = true;
+                }
+            }
+            if changed {
+                save_seen(&self.data_dir, &seen);
+            }
+        }
+        let overrides = self.action_overrides.read();
+        let prefix = format!("{source}#");
+        if !overrides.keys().any(|k| k.starts_with(&prefix)) {
+            return None;
+        }
+        let mut copy = view.clone();
+        apply_overrides(&mut copy, &prefix, &overrides);
+        Some(copy)
     }
 
     pub fn set_runtime(&self, rt: Arc<Runtime>) {
@@ -316,12 +386,17 @@ impl GuiHost {
 
     fn emit_session(&self) {
         let guard = self.session.lock();
+        let remapped = guard.as_ref().and_then(|s| {
+            s.stack
+                .last()
+                .and_then(|v| self.remap_actions(&s.ext_id, &s.ext_name, v))
+        });
         let payload = guard.as_ref().map(|s| Snapshot {
             session_id: s.id,
             extension_id: &s.ext_id,
             extension_name: &s.ext_name,
             command_title: &s.command_title,
-            view: s.stack.last(),
+            view: remapped.as_ref().or(s.stack.last()),
             depth: s.stack.len(),
             nav: s.nav,
             loading: s.loading,
@@ -1161,11 +1236,22 @@ pub fn ext_pop(app: AppHandle, session_id: u64) -> bool {
 /// Leave the extension view (panel hidden or Esc at the root view).
 #[tauri::command]
 pub fn ext_end(app: AppHandle) {
-    let g = gui(&app);
-    let had = g.session.lock().is_some();
-    if had {
-        g.set_session(None);
-        g.emit_session();
+    gui(&app).end_session();
+}
+
+impl GuiHost {
+    /// Whether a view is open (or opening) in the panel.
+    pub fn has_session(&self) -> bool {
+        self.session.lock().is_some()
+    }
+
+    /// End the current session, if any, and tell the UI.
+    pub fn end_session(&self) {
+        let had = self.session.lock().is_some();
+        if had {
+            self.set_session(None);
+            self.emit_session();
+        }
     }
 }
 
@@ -1193,5 +1279,113 @@ pub fn ext_open_log(path: String) {
         let _ = std::process::Command::new("/usr/bin/open")
             .arg(path)
             .spawn();
+    }
+}
+
+// ---------------------------------------------------------------- action remapping
+
+/// Every action object in a view (view actions, item actions, form/chat actions).
+fn collect_actions<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+    match v {
+        Value::Object(m) => {
+            for (k, child) in m {
+                if k == "actions"
+                    && let Value::Array(items) = child
+                {
+                    out.extend(items.iter().filter(|a| a.get("id").is_some()));
+                } else {
+                    collect_actions(child, out);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|c| collect_actions(c, out)),
+        _ => {}
+    }
+}
+
+fn apply_overrides(v: &mut Value, prefix: &str, overrides: &BTreeMap<String, Option<Value>>) {
+    match v {
+        Value::Object(m) => {
+            for (k, child) in m.iter_mut() {
+                if k == "actions"
+                    && let Value::Array(items) = child
+                {
+                    for a in items.iter_mut() {
+                        let Some(id) = a.get("id").and_then(Value::as_str) else {
+                            continue;
+                        };
+                        let Some(o) = overrides.get(&format!("{prefix}{id}")) else {
+                            continue;
+                        };
+                        if let Value::Object(am) = a {
+                            match o {
+                                Some(sc) => {
+                                    am.insert("shortcut".into(), sc.clone());
+                                }
+                                None => {
+                                    am.remove("shortcut");
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    apply_overrides(child, prefix, overrides);
+                }
+            }
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|c| apply_overrides(c, prefix, overrides)),
+        _ => {}
+    }
+}
+
+fn load_seen(app: &AppHandle) -> BTreeMap<String, SeenAction> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .and_then(|d| std::fs::read_to_string(d.join("seen-actions.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn save_seen(dir: &Path, seen: &BTreeMap<String, SeenAction>) {
+    let _ = std::fs::create_dir_all(dir);
+    if let Ok(text) = serde_json::to_string_pretty(seen) {
+        let _ = std::fs::write(dir.join("seen-actions.json"), text);
+    }
+}
+
+#[cfg(test)]
+mod remap_tests {
+    use super::*;
+
+    #[test]
+    fn overrides_replace_and_remove_shortcuts() {
+        let mut view = json!({"type": "list", "items": [
+            {"id": "a", "title": "A", "actions": [
+                {"id": "copy", "title": "Copy", "shortcut": {"key": "c", "modifiers": ["cmd"]}},
+                {"id": "del", "title": "Delete", "shortcut": {"key": "backspace", "modifiers": ["ctrl"]}}
+            ]}],
+            "actions": [{"id": "new", "title": "New"}]});
+        let mut found = Vec::new();
+        collect_actions(&view, &mut found);
+        assert_eq!(found.len(), 3);
+        let mut o = BTreeMap::new();
+        o.insert(
+            "x#copy".to_string(),
+            Some(json!({"key": "y", "modifiers": ["cmd", "shift"]})),
+        );
+        o.insert("x#del".to_string(), None);
+        o.insert(
+            "x#new".to_string(),
+            Some(json!({"key": "n", "modifiers": ["cmd"]})),
+        );
+        o.insert("other#copy".to_string(), None);
+        apply_overrides(&mut view, "x#", &o);
+        let acts = &view["items"][0]["actions"];
+        assert_eq!(acts[0]["shortcut"]["key"], "y");
+        assert!(acts[1].get("shortcut").is_none());
+        assert_eq!(view["actions"][0]["shortcut"]["key"], "n");
     }
 }

@@ -5,6 +5,8 @@ export function Footer(props: {
   toast: ToastEvent | null
   primary?: string
   hasActions?: boolean
+  /** Display text of the actions-menu key (default ⌘K). */
+  actionsKey?: string
   extra?: React.ReactNode
 }) {
   const { toast } = props
@@ -28,8 +30,7 @@ export function Footer(props: {
         )}
         {props.hasActions && (
           <>
-            <span className="sep" /> <span className="hint-label">Actions</span> <kbd>⌘</kbd>
-            <kbd>K</kbd>
+            <span className="sep" /> <span className="hint-label">Actions</span> <kbd>{props.actionsKey ?? '⌘K'}</kbd>
           </>
         )}
       </span>

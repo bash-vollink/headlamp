@@ -92,7 +92,63 @@ first run:
 ```
 
 `hotkey` uses the tauri-plugin-global-shortcut syntax (`Alt+Space`,
-`CmdOrCtrl+Shift+Space`, ...). Restart Headlamp after editing.
+`CmdOrCtrl+Shift+Space`, ...). Hotkeys and shortcuts are easier to change in
+Settings (below); other fields need a restart after editing.
+
+## Settings: hotkeys and keyboard shortcuts
+
+Open **Headlamp Settings** from the search, with **⌘,** in the panel, or from the menu
+bar icon. Changes are saved to `config.json` and apply immediately.
+
+- **Global Hotkeys**: the launcher hotkey and a hotkey for *any* command or app in the
+  search (extension commands, Clipboard History, window commands, AI chat, Settings…).
+  Select a row, press Enter, then type the shortcut (Esc cancels, ⌫ removes it; ⌃⌫
+  removes without recording). Global hotkeys are paused while you record, so you can
+  press the current launcher hotkey. A shortcut that's taken by another command, or
+  that macOS/another app won't give up, is refused with a message. Rows in the search
+  show their hotkey.
+- **Keyboard Shortcuts** (Tab switches): the launcher's own keys (Actions menu ⌘K,
+  Settings ⌘,, next/previous item ⌃N/⌃P, retry ⌘R) and every action shortcut of
+  extensions and built-in features (they appear after you've seen them once). ⌘⌫
+  resets a row to its default. Arrows, Enter and Esc are fixed.
+
+In `config.json`: `hotkey`, `clipboard.hotkey`, `window_hotkeys` (window commands),
+`command_hotkeys` (global id → shortcut, e.g. `"ext:bitwarden/search": "Cmd+Alt+B"`),
+`keymap` (in-app key name → `{"key": "k", "modifiers": ["cmd"]}`) and `action_shortcuts`
+(`"<extension id or builtin:Feature>#<action id>"` → shortcut, or `null` for none).
+
+## Inline answers
+
+Type a calculation, a conversion or a distance question straight into the search; the
+answer is the first row and Enter copies it.
+
+- **Math**: `2^10 + 5%`, `(3+4)*2`, `20% of 150`, `sqrt 2`, `7 mod 3`, `5!`, `2pi`,
+  `log(1000)`, `1,234 × 3`. Functions: sqrt cbrt sin cos tan asin acos atan sinh cosh
+  tanh ln log log2 exp abs round floor ceil deg rad; constants pi, e, tau.
+- **Units**: `10 km to mi`, `5 ft in cm`, `72f to c`, `3 cups in ml`, `1 GiB to MB`,
+  `60 mph to kph`, `2 hours in minutes`, `1 acre to sq ft`, `1 atm to psi` (length,
+  mass, volume, temperature, time, speed, area, data, energy, pressure). The amount can
+  be an expression: `(2+3) GB to MB`.
+- **Distance**: `Houston TX to Baton Rouge LA distance`, `distance from Paris to Berlin`,
+  `distance between Austin, TX and Dallas, TX`, `how far is Dallas from Houston`,
+  `Austin to Dallas km`. Shows the driving distance and time plus the straight-line
+  distance. Places are looked up with [Photon](https://photon.komoot.io) (OpenStreetMap
+  data, free, no key) and driving routes with the FOSSGIS OSRM server
+  (routing.openstreetmap.de, free, no key); only the two place names and then their
+  coordinates are sent, after you stop typing for a moment, and results are cached.
+
+```json
+"answers": {
+  "enabled": true,
+  "distance": true,
+  "geocoder_url": "https://photon.komoot.io/api/",
+  "routing_url": "https://routing.openstreetmap.de/routed-car",
+  "distance_unit": "mi"
+}
+```
+
+Set `"distance": false` to never send anything over the network, `"routing_url": ""`
+for straight-line distances only, or point either URL at your own Photon/OSRM server.
 
 Other files: launch history at `.../dev.headlamp.launcher/frecency.json`;
 icon cache at `~/Library/Caches/dev.headlamp.launcher/icons/` (safe to delete).
@@ -151,8 +207,8 @@ layout respects the menu bar and the Dock of the display the window is on.
 Needs **Accessibility** permission (the same switch as pasting); without it the
 command explains how to allow it.
 
-Global hotkeys are off by default. To add some, map command ids to shortcuts in
-`config.json` and restart:
+Global hotkeys are off by default. Add them in Settings → Global Hotkeys, or map
+command ids to shortcuts in `config.json`:
 
 ```json
 "window_hotkeys": {

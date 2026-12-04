@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Action } from '../lib/ipc'
-import { formatShortcut } from '../lib/keys'
+import { formatShortcut, matchesShortcut } from '../lib/keys'
+import { key } from '../lib/keymap'
 
 export interface MenuAction {
   action: Action
@@ -18,8 +19,8 @@ export function ActionsMenu(props: {
   const [sel, setSel] = useState(0)
   useEffect(() => {
     register((e) => {
-      if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) setSel((s) => (s + 1) % actions.length)
-      else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) setSel((s) => (s - 1 + actions.length) % actions.length)
+      if (e.key === 'ArrowDown' || matchesShortcut(e, key('next'))) setSel((s) => (s + 1) % actions.length)
+      else if (e.key === 'ArrowUp' || matchesShortcut(e, key('previous'))) setSel((s) => (s - 1 + actions.length) % actions.length)
       else if (e.key === 'Enter') onRun(actions[sel])
       else return false
       return true

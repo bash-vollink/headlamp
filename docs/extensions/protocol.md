@@ -289,8 +289,15 @@ Remote images aren't loaded; `data:` image URIs work. `metadata` is shown as a l
 - `shortcut.key`: a single character (`"c"`, `"1"`, `"/"`), or one of `enter`, `backspace`,
   `delete`, `tab`, `space`, `up`, `down`, `left`, `right` (`arrowup` etc. also work).
   `modifiers`: any of `cmd`, `ctrl`, `opt`, `shift`.
-- Avoid ⌘K, Esc, plain arrows and plain Enter: Headlamp uses them.
+- Avoid ⌘K, ⌘, (Settings), Esc, plain arrows and plain Enter: Headlamp uses them.
+  (⌘K, ⌘, and ⌃N/⌃P are the defaults; users can change them in Settings.)
 - `style: "destructive"` shows the action in red.
+- **Users can remap your shortcuts.** Settings → Keyboard Shortcuts lists every action
+  Headlamp has seen, keyed by `"<extension id>#<action id>"`, and lets the user set,
+  remove or reset its shortcut. The host rewrites `shortcut` in the views it shows
+  (your extension still receives the same `action/run` with the same `actionId`), so:
+  keep action ids **stable** across renders and releases, reuse the same id for the
+  same action in different views, and treat your `shortcut` as a default.
 
 #### Icons
 

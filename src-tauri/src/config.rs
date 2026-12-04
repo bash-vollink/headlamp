@@ -5,7 +5,14 @@
 //! missing fields fall back to defaults, so adding a field never breaks old files.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// Hotkey target of the launcher toggle.
+pub const LAUNCHER: &str = "launcher";
+/// Hotkey target (and global id) of Clipboard History.
+pub const CLIPBOARD: &str = "clip:history";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,8 +35,63 @@ pub struct Config {
     pub clipboard: ClipboardConfig,
     /// Optional global hotkeys for window commands: command id → shortcut,
     /// e.g. {"left-half": "Ctrl+Alt+Left"}. None by default.
-    pub window_hotkeys: std::collections::BTreeMap<String, String>,
+    pub window_hotkeys: BTreeMap<String, String>,
+    /// Global hotkeys for any command in the search: global id ("ext:<ext>/<cmd>",
+    /// "apps:/Applications/Safari.app", "ai:chat"...) → shortcut. Window commands
+    /// and Clipboard History keep using `window_hotkeys` / `clipboard.hotkey`.
+    pub command_hotkeys: BTreeMap<String, String>,
+    /// In-app keys of the launcher itself (see `KEYMAP_DEFAULTS`): name →
+    /// `{"key": "k", "modifiers": ["cmd"]}`. Missing names use the default.
+    pub keymap: BTreeMap<String, Value>,
+    /// User overrides of action shortcuts in extension and built-in views:
+    /// "<source>#<action id>" → shortcut, or null to remove the shortcut.
+    /// `source` is the extension id or "builtin:<Feature>".
+    pub action_shortcuts: BTreeMap<String, Option<Value>>,
+    /// Inline answers in the main search (math, units, distances).
+    pub answers: AnswersConfig,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnswersConfig {
+    pub enabled: bool,
+    /// Look up places for "A to B distance" (sends the two place names to the
+    /// geocoder, and their coordinates to the router).
+    pub distance: bool,
+    /// Photon-compatible geocoder (`{url}?q=…&limit=1`). Free, no key.
+    pub geocoder_url: String,
+    /// OSRM-compatible router base for driving distance; empty: straight line only.
+    pub routing_url: String,
+    /// "mi" or "km": default unit for distances.
+    pub distance_unit: String,
+}
+
+impl Default for AnswersConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            distance: true,
+            geocoder_url: "https://photon.komoot.io/api/".into(),
+            routing_url: "https://routing.openstreetmap.de/routed-car".into(),
+            distance_unit: "mi".into(),
+        }
+    }
+}
+
+/// In-app keys: (name, title, default key, default modifiers). Arrows, Enter
+/// and Esc are fixed.
+pub const KEYMAP_DEFAULTS: &[(&str, &str, &str, &[&str])] = &[
+    ("actions-menu", "Open Actions menu", "k", &["cmd"]),
+    ("settings", "Open Settings", ",", &["cmd"]),
+    ("next", "Next item (in addition to ↓)", "n", &["ctrl"]),
+    (
+        "previous",
+        "Previous item (in addition to ↑)",
+        "p",
+        &["ctrl"],
+    ),
+    ("retry", "Retry a failed extension", "r", &["cmd"]),
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -89,6 +151,10 @@ impl Default for Config {
             extension_dev_paths: Vec::new(),
             clipboard: ClipboardConfig::default(),
             window_hotkeys: Default::default(),
+            command_hotkeys: Default::default(),
+            keymap: Default::default(),
+            action_shortcuts: Default::default(),
+            answers: AnswersConfig::default(),
         }
     }
 }
@@ -118,6 +184,85 @@ impl Config {
                 cfg
             }
         }
+    }
+
+    /// Write the config back (pretty JSON, atomically via a temp file).
+    pub fn save(&self, dir: &Path) -> Result<(), String> {
+        let path = dir.join("config.json");
+        let tmp = dir.join("config.json.tmp");
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    }
+
+    /// Every in-app key with the user's overrides applied: (name, title, shortcut).
+    pub fn keymap_resolved(&self) -> Vec<(&'static str, &'static str, Value)> {
+        KEYMAP_DEFAULTS
+            .iter()
+            .map(|(name, title, key, mods)| {
+                let v = self
+                    .keymap
+                    .get(*name)
+                    .cloned()
+                    .unwrap_or_else(|| json!({ "key": key, "modifiers": mods }));
+                (*name, *title, v)
+            })
+            .collect()
+    }
+
+    /// The global hotkey of a target: "launcher", "clip:history", "win:<op>" or
+    /// any other command global id. Empty strings count as none.
+    pub fn global_hotkey(&self, target: &str) -> Option<&str> {
+        let s = match target {
+            LAUNCHER => Some(self.hotkey.as_str()),
+            CLIPBOARD => Some(self.clipboard.hotkey.as_str()),
+            _ => match target.strip_prefix("win:") {
+                Some(op) => self.window_hotkeys.get(op).map(String::as_str),
+                None => self.command_hotkeys.get(target).map(String::as_str),
+            },
+        };
+        s.filter(|s| !s.trim().is_empty())
+    }
+
+    pub fn set_global_hotkey(&mut self, target: &str, shortcut: Option<String>) {
+        let v = shortcut.unwrap_or_default();
+        match target {
+            LAUNCHER => self.hotkey = v,
+            CLIPBOARD => self.clipboard.hotkey = v,
+            _ => {
+                let (map, key) = match target.strip_prefix("win:") {
+                    Some(op) => (&mut self.window_hotkeys, op),
+                    None => (&mut self.command_hotkeys, target),
+                };
+                if v.is_empty() {
+                    map.remove(key);
+                } else {
+                    map.insert(key.to_owned(), v);
+                }
+            }
+        }
+    }
+
+    /// All (target, shortcut) pairs that should be registered.
+    pub fn global_hotkeys(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut push = |t: String| {
+            if let Some(s) = self.global_hotkey(&t) {
+                out.push((t.clone(), s.to_owned()));
+            }
+        };
+        push(LAUNCHER.into());
+        if self.clipboard.enabled {
+            push(CLIPBOARD.into());
+        }
+        for op in self.window_hotkeys.keys() {
+            push(format!("win:{op}"));
+        }
+        for id in self.command_hotkeys.keys() {
+            push(id.clone());
+        }
+        out
     }
 
     pub fn expanded_dev_paths(&self) -> Vec<PathBuf> {

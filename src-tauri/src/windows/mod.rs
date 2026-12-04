@@ -25,21 +25,17 @@ pub struct WindowsProvider {
     catalog: Arc<Vec<Item>>,
     /// Frame before the last change, per (pid, window title), for "Restore".
     previous: Mutex<HashMap<(i32, String), Rect>>,
-    hotkeys: HashMap<String, String>,
     me: Weak<WindowsProvider>,
 }
 
 impl WindowsProvider {
-    pub fn new(gui: Arc<GuiHost>, hotkeys: HashMap<String, String>) -> Arc<Self> {
+    pub fn new(gui: Arc<GuiHost>) -> Arc<Self> {
         let catalog = Op::ALL
             .iter()
             .map(|(_, id, title, kw)| Item {
                 id: (*id).into(),
                 title: (*title).into(),
-                subtitle: Some(match hotkeys.get(*id) {
-                    Some(h) => format!("Window Management · {h}"),
-                    None => "Window Management".into(),
-                }),
+                subtitle: Some("Window Management".into()),
                 keywords: kw.split(' ').map(str::to_owned).collect(),
                 icon: Some("text:🪟".into()),
                 kind: "Command",
@@ -49,18 +45,8 @@ impl WindowsProvider {
             gui,
             catalog: Arc::new(catalog),
             previous: Mutex::new(HashMap::new()),
-            hotkeys,
             me: me.clone(),
         })
-    }
-
-    /// (shortcut, op id) pairs from config.
-    pub fn hotkeys(&self) -> Vec<(String, String)> {
-        self.hotkeys
-            .iter()
-            .filter(|(id, sc)| Op::from_id(id).is_some() && !sc.trim().is_empty())
-            .map(|(id, sc)| (sc.clone(), id.clone()))
-            .collect()
     }
 
     /// Move the focused window. Errors are user-facing sentences.

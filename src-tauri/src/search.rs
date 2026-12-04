@@ -20,6 +20,8 @@ pub struct ResultRow {
     /// Char indices into `title` that matched the query (for highlighting).
     pub highlights: Vec<u32>,
     pub score: u32,
+    /// Global hotkey bound to this item (filled in by `commands::search`).
+    pub hotkey: Option<String>,
 }
 
 pub struct SearchEngine {
@@ -176,6 +178,7 @@ fn row(c: Candidate, highlights: Vec<u32>) -> ResultRow {
         kind: c.item.kind,
         highlights,
         score: c.score,
+        hotkey: None,
     }
 }
 

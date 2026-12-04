@@ -1,6 +1,7 @@
 //! Headlamp: a fast, extensible macOS launcher. See AGENTS.md for the map.
 
 mod ai;
+mod answers;
 mod bench;
 mod clipboard;
 mod commands;
@@ -13,10 +14,11 @@ mod panel;
 mod platform;
 mod providers;
 mod search;
+mod settings;
 mod tray;
 mod windows;
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{ActivationPolicy, Manager};
@@ -29,7 +31,8 @@ use search::SearchEngine;
 
 /// Shared state, managed by Tauri (`app.state::<AppState>()`).
 pub struct AppState {
-    pub config: Config,
+    /// Live config: settings changes write here and to config.json.
+    pub config: RwLock<Config>,
     pub registry: Registry,
     pub engine: SearchEngine,
     pub frecency: Mutex<Frecency>,
@@ -69,6 +72,12 @@ pub fn run() {
             commands::copy_text,
             commands::report_metric,
             commands::metrics_summary,
+            settings::settings_get,
+            settings::settings_keymap,
+            settings::settings_set_hotkey,
+            settings::settings_set_keymap,
+            settings::settings_set_action_shortcut,
+            settings::hotkeys_suspend,
             extensions::gui::ext_query,
             extensions::gui::ext_action,
             extensions::gui::ext_pop,
@@ -97,10 +106,8 @@ pub fn run() {
                 &app.path().app_data_dir()?,
                 ext_host.clone(),
             );
-            let wins = windows::WindowsProvider::new(
-                ext_host.clone(),
-                config.window_hotkeys.clone().into_iter().collect(),
-            );
+            ext_host.set_action_overrides(config.action_shortcuts.clone());
+            let wins = windows::WindowsProvider::new(ext_host.clone());
             let ai = ai::AiProvider::new(
                 ext_host.clone(),
                 &app.path().app_config_dir()?,
@@ -112,6 +119,8 @@ pub fn run() {
                 clip.clone(),
                 wins.clone(),
                 ai,
+                answers::AnswersProvider::new(config.answers.clone()),
+                settings::SettingsProvider::new(),
             ]);
             for p in registry.iter() {
                 p.start(&handle);
@@ -119,7 +128,7 @@ pub fn run() {
             let frecency = Frecency::load(app.path().app_data_dir()?.join("frecency.json"));
 
             app.manage(AppState {
-                config,
+                config: RwLock::new(config),
                 registry,
                 engine: SearchEngine::new(),
                 frecency: Mutex::new(frecency),

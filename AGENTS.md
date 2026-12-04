@@ -51,6 +51,8 @@ src/                          React UI (one window, label "main")
   lib/listState.ts            per-view search text and selection, kept across push/pop
   components/ExtensionView.tsx list/detail/form/error views for extension sessions
   components/ActionsMenu.tsx  the ⌘K menu; Footer.tsx: toast + primary action hint
+  components/SettingsView.tsx global hotkeys + keyboard shortcuts editor (key recorder)
+  lib/keymap.ts               the launcher's in-app keys (⌘K, ⌘,, ⌃N/⌃P, ⌘R) from config; use key('name'), never hard-code
   index.css                   all styles (dark, translucent over native vibrancy)
 src-tauri/
   tauri.conf.json             window config (hidden, transparent, hudWindow effect), CSP, bundle
@@ -58,7 +60,10 @@ src-tauri/
   icons/tray/                 menu bar template icon
   src/lib.rs                  entry: builds AppState, registers providers, plugins, commands
   src/panel.rs                NSPanel conversion, show/hide/toggle, positioning, on_main()
-  src/hotkey.rs               global shortcut from config → panel::toggle
+  src/hotkey.rs               global hotkeys from config (launcher, clipboard, win:*, any command); apply() re-registers live
+  src/settings.rs             "Headlamp Settings" item + settings_* commands (save config.json, apply live)
+  src/answers/                inline answers ("answer" provider): calc.rs (expression parser), units.rs
+                              (conversions), distance.rs (Photon geocoder + OSRM, debounced worker, search:refresh)
   src/tray.rs                 menu bar icon and menu
   src/commands.rs             #[tauri::command]s: search, activate, hide, report_metric, metrics_summary
   src/search.rs               SearchEngine: nucleo matching + frecency boost → ResultRow
@@ -205,8 +210,16 @@ streaming. Don't hard-code vendor-specific endpoints or fields.
   no Dock icon or app menu.
 - Keep the hot path allocation-light: search runs on every keystroke. Check
   `search_core_us` and `key_to_results_ms` with the bench before and after you change it.
-- Config changes need a restart (no live reload yet). New config fields need
-  `#[serde(default)]`-compatible defaults in `Config::default()`.
+- `AppState::config` is a `RwLock<Config>`; settings commands change it, save it
+  (`Config::save`) and apply hotkeys/keymap/action overrides live. Other fields still
+  need a restart. New config fields need `#[serde(default)]`-compatible defaults in
+  `Config::default()`.
+- Keyboard: in-app keys go through `lib/keymap.ts` (user-editable). Action shortcuts
+  in views can be remapped by the user: `GuiHost::emit_session` rewrites them from
+  `config.action_shortcuts` (`"<source>#<action id>"`) and records seen actions in
+  `seen-actions.json`. Keep action ids stable.
+- Inline answers must never block a keystroke: anything slow (network) runs on a
+  worker and emits `search:refresh` when done (see `answers/distance.rs`).
 - Logging: `log::info!` for lifecycle, `log::debug!` for per-event noise. No `println!`.
 - Rust uses edition 2024 with `cargo fmt` default style. The UI uses strict TS and
   function components, with no state library yet.

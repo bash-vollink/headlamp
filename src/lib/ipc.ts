@@ -14,6 +14,8 @@ export interface ResultRow {
   /** Code-point indices in `title` that matched the query. */
   highlights: number[]
   score: number
+  /** Global hotkey bound to this item, in global-shortcut syntax ("Cmd+Shift+V"). */
+  hotkey: string | null
 }
 
 export interface SearchResponse {
@@ -51,7 +53,7 @@ export type {
   Shortcut,
   View,
 } from '../../extensions/sdk/typescript/protocol.ts'
-import type { Action, View } from '../../extensions/sdk/typescript/protocol.ts'
+import type { Action, Shortcut, View } from '../../extensions/sdk/typescript/protocol.ts'
 
 /** Built-in AI chat view (host-only; not part of the extension protocol). */
 export interface ChatMessage {
@@ -119,3 +121,54 @@ export const onExtSession = (cb: (s: ExtSession | null) => void): Promise<Unlist
   listen<ExtSession | null>('ext:session', (e) => cb(e.payload))
 export const onExtToast = (cb: (t: ToastEvent) => void): Promise<UnlistenFn> =>
   listen<ToastEvent>('ext:toast', (e) => cb(e.payload))
+
+// ---------------------------------------------------------------- settings
+/** In-app keys by name (actions-menu, settings, next, previous, retry). */
+export type Keymap = Record<string, Shortcut>
+
+export interface SettingsCommand {
+  /** Hotkey target: "launcher" or a global id. */
+  id: string
+  title: string
+  subtitle: string | null
+  icon: string | null
+  kind: string
+  hotkey: string | null
+}
+export interface SettingsKey {
+  id: string
+  title: string
+  shortcut: Shortcut
+  isDefault: boolean
+}
+export interface SettingsAction {
+  key: string
+  sourceName: string
+  title: string
+  default: Shortcut | null
+  /** undefined: default; null: removed; else the user's shortcut. */
+  custom?: Shortcut | null
+}
+export interface SettingsData {
+  commands: SettingsCommand[]
+  keymap: SettingsKey[]
+  actions: SettingsAction[]
+  hotkeyErrors: [string, string][]
+  envOverride: string | null
+}
+
+export const settingsGet = () => invoke<SettingsData>('settings_get')
+export const settingsKeymap = () => invoke<Keymap>('settings_keymap')
+export const settingsSetHotkey = (target: string, shortcut: string | null) =>
+  invoke<void>('settings_set_hotkey', { target, shortcut })
+export const settingsSetKeymap = (id: string, shortcut: Shortcut | null) =>
+  invoke<void>('settings_set_keymap', { id, shortcut })
+export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null, reset: boolean) =>
+  invoke<void>('settings_set_action_shortcut', { key, shortcut, reset })
+export const hotkeysSuspend = (suspend: boolean) => invoke<void>('hotkeys_suspend', { suspend })
+
+export const onSettingsOpen = (cb: () => void): Promise<UnlistenFn> => listen('settings:open', () => cb())
+export const onSettingsChanged = (cb: (k: Keymap) => void): Promise<UnlistenFn> =>
+  listen<Keymap>('settings:changed', (e) => cb(e.payload))
+/** An async answer (distance lookup) finished: run the current search again. */
+export const onSearchRefresh = (cb: () => void): Promise<UnlistenFn> => listen('search:refresh', () => cb())

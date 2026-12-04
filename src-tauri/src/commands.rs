@@ -21,12 +21,17 @@ pub struct SearchResponse {
 #[tauri::command]
 pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchResponse, String> {
     let t = Instant::now();
-    let results = {
+    let mut results = {
         let frecency = state.frecency.lock();
-        state
-            .engine
-            .search(&state.registry, &frecency, &query, state.config.max_results)
+        let max = state.config.read().max_results;
+        state.engine.search(&state.registry, &frecency, &query, max)
     };
+    {
+        let cfg = state.config.read();
+        for r in &mut results {
+            r.hotkey = cfg.global_hotkey(&r.id).map(str::to_owned);
+        }
+    }
     let core_us = t.elapsed().as_micros() as u64;
     if !query.is_empty() {
         state.metrics.record("search_core_us", core_us as f64);

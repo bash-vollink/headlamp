@@ -7,7 +7,8 @@ import * as ipc from '../lib/ipc'
 import type { Action, ChatView, DetailView, ExtSession, FormView, ListItem, ListView, ToastEvent } from '../lib/ipc'
 import { fuzzyFilter } from '../lib/fuzzy'
 import { extIcon } from '../lib/icons'
-import { matchesShortcut } from '../lib/keys'
+import { formatShortcut, matchesShortcut } from '../lib/keys'
+import { key } from '../lib/keymap'
 import { listState } from '../lib/listState'
 import { renderMarkdown } from '../lib/markdown'
 import { ActionsMenu, type MenuAction } from './ActionsMenu'
@@ -56,7 +57,12 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
       else pop()
       return
     }
-    if (e.metaKey && e.key.toLowerCase() === 'k') {
+    if (matchesShortcut(e, key('settings'))) {
+      e.preventDefault()
+      void ipc.activate('settings:open')
+      return
+    }
+    if (matchesShortcut(e, key('actions-menu'))) {
       e.preventDefault()
       if (ctxActions.length) setMenuOpen((o) => !o)
       return
@@ -67,7 +73,7 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
     }
     if (error) {
       if (e.key === 'Enter' && error.logPath) void ipc.extOpenLog(error.logPath)
-      else if (e.metaKey && e.key.toLowerCase() === 'r') void ipc.extRetry(session.sessionId)
+      else if (matchesShortcut(e, key('retry'))) void ipc.extRetry(session.sessionId)
       else return
       e.preventDefault()
       return
@@ -133,7 +139,8 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
         toast={toast}
         primary={primary}
         hasActions={!error && ctxActions.length > 1}
-        extra={error?.canRetry ? (<><span className="hint-label">Retry</span> <kbd>⌘</kbd><kbd>R</kbd><span className="sep" /></>) : undefined}
+        actionsKey={formatShortcut(key('actions-menu') ?? { key: 'k', modifiers: ['cmd'] })}
+        extra={error?.canRetry ? (<><span className="hint-label">Retry</span> <kbd>{formatShortcut(key('retry') ?? { key: 'r', modifiers: ['cmd'] })}</kbd><span className="sep" /></>) : undefined}
       />
     </div>
   )
@@ -195,10 +202,10 @@ function ListBody(props: {
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const n = visible.length
-    if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
+    if (e.key === 'ArrowDown' || matchesShortcut(e, key('next'))) {
       e.preventDefault()
       if (n) setSelected((sel + 1) % n)
-    } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
+    } else if (e.key === 'ArrowUp' || matchesShortcut(e, key('previous'))) {
       e.preventDefault()
       if (n) setSelected((sel - 1 + n) % n)
     } else if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {

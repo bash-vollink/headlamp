@@ -12,6 +12,18 @@ use crate::{AppState, panel};
 const ICON: &[u8] = include_bytes!("../icons/tray/tray-template@2x.png");
 
 static CLIP_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
+static OPEN_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
+
+fn open_label(hotkey: &str) -> String {
+    format!("Open Headlamp  ({hotkey})")
+}
+
+/// Keep the "Open Headlamp (…)" label in sync after a settings change.
+pub fn set_launcher_hotkey(hotkey: &str) {
+    if let Some(item) = OPEN_ITEM.get() {
+        let _ = item.set_text(open_label(hotkey));
+    }
+}
 
 fn clip_label(paused: bool) -> &'static str {
     if paused {
@@ -29,21 +41,17 @@ pub fn set_clipboard_paused(_app: &AppHandle, paused: bool) {
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
-    let hotkey = app.state::<AppState>().config.hotkey.clone();
-    let open = MenuItem::with_id(
-        app,
-        "open",
-        format!("Open Headlamp  ({hotkey})"),
-        true,
-        None::<&str>,
-    )?;
+    let hotkey = app.state::<AppState>().config.read().hotkey.clone();
+    let open = MenuItem::with_id(app, "open", open_label(&hotkey), true, None::<&str>)?;
+    let _ = OPEN_ITEM.set(open.clone());
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let rescan = MenuItem::with_id(app, "rescan", "Rescan Applications", true, None::<&str>)?;
     let state = app.state::<AppState>();
     let clip = MenuItem::with_id(
         app,
         "clip-pause",
         clip_label(state.clipboard.is_paused()),
-        state.config.clipboard.enabled,
+        state.config.read().clipboard.enabled,
         None::<&str>,
     )?;
     let _ = CLIP_ITEM.set(clip.clone());
@@ -52,7 +60,16 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
-        &[&open, &sep()?, &clip, &rescan, &config, &sep()?, &quit],
+        &[
+            &open,
+            &settings,
+            &sep()?,
+            &clip,
+            &rescan,
+            &config,
+            &sep()?,
+            &quit,
+        ],
     )?;
 
     TrayIconBuilder::with_id("main")
@@ -65,6 +82,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let t = std::time::Instant::now();
                 let at = panel::epoch_ms();
                 panel::on_main(app, move |app| panel::show(app, t, at, false));
+            }
+            "settings" => {
+                crate::settings::open(app);
+                crate::hotkey::show_panel(app);
             }
             "clip-pause" => {
                 let clip = app.state::<AppState>().clipboard.clone();

@@ -141,6 +141,9 @@ Add the folder to `extension_dev_paths` in
 Dev extensions reload when their files change. If one of their views is open, the
 command runs again straight away. Type "Open Project" in Headlamp.
 
+To open it with a global hotkey, search "Headlamp Settings" (or press ⌘,), find
+"Open Project" under Global Hotkeys, press Enter and type the shortcut.
+
 When it's done, install a copy with `headlamp ext install ~/Code/headlamp-projects`,
 or `--link` to symlink it instead.
 

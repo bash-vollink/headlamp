@@ -1,91 +1,165 @@
-//! Global hotkeys: the main one (`config.hotkey`) toggles the panel; optional
-//! ones open a feature directly (clipboard history, window commands...).
+//! Global hotkeys. Every binding comes from config (`Config::global_hotkeys`):
+//! the launcher toggle, Clipboard History, window commands and any other
+//! command in the search. `apply` re-registers them after a settings change,
+//! so hotkeys update without a restart.
 
+use parking_lot::RwLock;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::OnceLock;
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+use crate::config::{CLIPBOARD, LAUNCHER};
+use crate::providers::{Outcome, split_global_id};
 use crate::{AppState, panel};
 
-type Handler = Arc<dyn Fn(&AppHandle) + Send + Sync>;
+/// Registered (shortcut, target) pairs; the plugin handler looks targets up here.
+static TABLE: OnceLock<RwLock<Vec<(Shortcut, String)>>> = OnceLock::new();
+
+fn table() -> &'static RwLock<Vec<(Shortcut, String)>> {
+    TABLE.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+/// Parse a shortcut in tauri-plugin-global-shortcut syntax ("Alt+Space").
+pub fn parse(text: &str) -> Result<Shortcut, String> {
+    Shortcut::from_str(text.trim()).map_err(|e| format!("can't read {text:?} as a shortcut ({e})"))
+}
 
 pub fn init(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let state = app.state::<AppState>();
-    // HEADLAMP_HOTKEY overrides the config (handy for running a dev build next
-    // to an installed copy without the two fighting over the same hotkey).
-    let main = std::env::var("HEADLAMP_HOTKEY").unwrap_or_else(|_| state.config.hotkey.clone());
-    let mut bindings: Vec<(String, Handler)> = vec![(
-        main,
-        Arc::new(|app: &AppHandle| {
-            // Capture timestamps first: they anchor the latency metrics.
-            let t = Instant::now();
-            let at = panel::epoch_ms();
-            panel::toggle(app, t, at);
-        }),
-    )];
-    // Dev builds set HEADLAMP_HOTKEY; don't let them grab the feature hotkeys too.
-    let extras = std::env::var_os("HEADLAMP_HOTKEY").is_none();
-    if extras && state.config.clipboard.enabled && !state.config.clipboard.hotkey.trim().is_empty()
-    {
-        bindings.push((
-            state.config.clipboard.hotkey.clone(),
-            Arc::new(|app: &AppHandle| open_feature(app, |s| s.clipboard.open(""))),
-        ));
-    }
-    if extras {
-        for (sc, id) in state.windows.hotkeys() {
-            bindings.push((
-                sc,
-                Arc::new(move |app: &AppHandle| {
-                    let (app, id) = (app.clone(), id.clone());
-                    // AX calls can block briefly; keep them off the hotkey thread.
-                    std::thread::spawn(move || {
-                        let w = app.state::<AppState>().windows.clone();
-                        w.run_hotkey(&app, &id);
-                    });
-                }),
-            ));
-        }
-    }
-
-    let mut parsed: Vec<(Shortcut, Handler)> = Vec::new();
-    for (text, h) in bindings {
-        match Shortcut::from_str(&text) {
-            Ok(sc) => parsed.push((sc, h)),
-            Err(e) => log::error!("hotkey: can't parse {text:?} ({e}); skipped"),
-        }
-    }
-    if parsed.is_empty() {
-        parsed.push((
-            Shortcut::from_str("Alt+Space")?,
-            Arc::new(|app: &AppHandle| panel::toggle(app, Instant::now(), panel::epoch_ms())),
-        ));
-    }
-    let table = Arc::new(parsed);
-    let t2 = table.clone();
     app.plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, sc, event| {
-                if event.state == ShortcutState::Pressed
-                    && let Some((_, h)) = t2.iter().find(|(s, _)| s == sc)
-                {
-                    h(app);
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                let target = table()
+                    .read()
+                    .iter()
+                    .find(|(s, _)| s == sc)
+                    .map(|(_, t)| t.clone());
+                if let Some(t) = target {
+                    dispatch(app, &t);
                 }
             })
             .build(),
     )?;
-    for (sc, _) in table.iter() {
-        match app.global_shortcut().register(*sc) {
-            Ok(()) => log::info!("hotkey: {} registered", sc.into_string()),
-            Err(e) => log::error!(
-                "hotkey: failed to register {}: {e} (another app may own it)",
-                sc.into_string()
-            ),
-        }
+    let errors = apply(app);
+    if table().read().is_empty() {
+        // Never leave the user without a way to open the panel.
+        log::warn!("hotkey: nothing registered ({errors:?}); falling back to Alt+Space");
+        let sc = Shortcut::from_str("Alt+Space")?;
+        app.global_shortcut().register(sc)?;
+        table().write().push((sc, LAUNCHER.into()));
     }
     Ok(())
+}
+
+/// (Re-)register every hotkey from the current config. Returns (target, error)
+/// for the ones that couldn't be parsed or registered.
+pub fn apply(app: &AppHandle) -> Vec<(String, String)> {
+    let state = app.state::<AppState>();
+    let mut wanted = state.config.read().global_hotkeys();
+    // HEADLAMP_HOTKEY overrides the launcher key (handy for running a dev build
+    // next to an installed copy) and keeps the dev build off the other hotkeys.
+    if let Ok(main) = std::env::var("HEADLAMP_HOTKEY") {
+        wanted = vec![(LAUNCHER.into(), main)];
+    }
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut errors = Vec::new();
+    let mut registered = Vec::new();
+    for (target, text) in wanted {
+        let sc = match parse(&text) {
+            Ok(sc) => sc,
+            Err(e) => {
+                log::error!("hotkey: {target}: {e}; skipped");
+                errors.push((target, e));
+                continue;
+            }
+        };
+        if registered.iter().any(|(s, _)| *s == sc) {
+            let e = format!("{text} is already used by another command");
+            log::error!("hotkey: {target}: {e}");
+            errors.push((target, e));
+            continue;
+        }
+        match gs.register(sc) {
+            Ok(()) => {
+                log::info!("hotkey: {} → {target}", sc.into_string());
+                registered.push((sc, target));
+            }
+            Err(e) => {
+                let e = format!("{text} couldn't be registered ({e}); another app may own it");
+                log::error!("hotkey: {target}: {e}");
+                errors.push((target, e));
+            }
+        }
+    }
+    *table().write() = registered;
+    errors
+}
+
+/// Stop all global hotkeys (while the settings view records a new one).
+pub fn suspend(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister_all();
+    table().write().clear();
+}
+
+fn dispatch(app: &AppHandle, target: &str) {
+    match target {
+        LAUNCHER => {
+            // Capture timestamps first: they anchor the latency metrics.
+            let t = Instant::now();
+            let at = panel::epoch_ms();
+            panel::toggle(app, t, at);
+        }
+        CLIPBOARD => open_feature(app, |s| s.clipboard.open("")),
+        _ => {
+            let (app, target) = (app.clone(), target.to_owned());
+            // Providers may block briefly (AX calls, extension start); stay off
+            // the hotkey thread.
+            std::thread::spawn(move || {
+                if let Some(op) = target.strip_prefix("win:") {
+                    let w = app.state::<AppState>().windows.clone();
+                    w.run_hotkey(&app, op);
+                } else {
+                    run_command(&app, &target);
+                }
+            });
+        }
+    }
+}
+
+/// Activate any search item by global id, as if chosen in the panel.
+pub fn run_command(app: &AppHandle, id: &str) {
+    let state = app.state::<AppState>();
+    let Some((pid, item)) = split_global_id(id) else {
+        return;
+    };
+    let Some(provider) = state.registry.get(pid).cloned() else {
+        log::warn!("hotkey: no provider for {id}");
+        return;
+    };
+    match provider.activate(app, item) {
+        // Show the panel only if there's something to show: a view (extension,
+        // clipboard, AI...) or Settings. No-view commands just run.
+        Ok(Outcome::KeepOpen) if pid == "settings" || state.extensions.has_session() => {
+            show_panel(app)
+        }
+        Ok(Outcome::KeepOpen) => {}
+        Ok(Outcome::Hide) => panel::hide(app),
+        Err(e) => {
+            log::info!("hotkey: {id} failed: {e}");
+            state
+                .extensions
+                .toast("failure", "Hotkey command failed", Some(e), "Headlamp");
+            show_panel(app);
+        }
+    }
+    if provider.record_frecency(item) {
+        state.frecency.lock().record(id);
+    }
 }
 
 /// Show the panel (after a feature started its view). Any thread.

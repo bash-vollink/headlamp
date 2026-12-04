@@ -70,7 +70,10 @@ It runs in its own process group: when Headlamp stops it, child processes go too
 ## `commands[]`
 
 Each command appears in Headlamp's main search as `title`, with the extension's
-name as subtitle.
+name as subtitle. Users can bind any command to a global hotkey in Settings (stored in
+`config.json` under `command_hotkeys` as `"ext:<extension id>/<command id>"`), so don't
+add your own hotkey handling, and keep command ids stable: renaming one drops the
+user's hotkey and launch history for it.
 
 | Field | Required | Notes |
 | --- | --- | --- |
