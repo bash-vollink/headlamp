@@ -14,11 +14,11 @@ Full example:
   "version": "0.1.0",
   "description": "Search your vault and copy passwords, usernames and TOTP codes",
   "author": "you",
-  "icon": "icon.png",
+  "icon": "icons/extension.svg",
   "run": { "command": "node", "args": ["index.ts"], "env": { "NODE_NO_WARNINGS": "1" } },
   "commands": [
-    { "id": "search", "title": "Search Vault", "keywords": ["password", "bw"], "mode": "view" },
-    { "id": "lock", "title": "Lock Vault", "mode": "no-view" }
+    { "id": "search", "title": "Search Vault", "icon": "icons/search.svg", "keywords": ["password", "bw"], "mode": "view" },
+    { "id": "lock", "title": "Lock Vault", "icon": "🔒", "mode": "no-view" }
   ],
   "preferences": [
     { "id": "bwPath", "title": "Path to bw", "type": "text", "default": "bw" },
@@ -40,7 +40,7 @@ Full example:
 | `version` | yes | string | Semver, e.g. `1.2.0` or `1.2.0-beta.1`. |
 | `description` | no | string | ≤ 300 chars. |
 | `author` | no | string | |
-| `icon` | no | string | An emoji or short text (`"🔑"`), or a `.png`/`.svg`/`.jpg`/`.jpeg` path relative to the folder. Used by commands without their own icon. |
+| `icon` | no | string | Shown next to every command of this extension in the main search, in the Settings window and in load-error rows. An emoji or short text (`"🔑"`), or an image path relative to the folder. Commands with their own `icon` use that instead. See [Icons](#icons). |
 | `run` | yes | object | How to start the process. See below. |
 | `commands` | yes | array | At least one. See below. |
 | `preferences` | no | array | User settings, shown on the extension's page in the Settings window. See below. |
@@ -82,8 +82,39 @@ user's hotkey and launch history for it.
 | `subtitle` | no | Shown instead of the extension name. |
 | `description` | no | |
 | `keywords` | no | Extra words matched by the main search (weighted a bit below the title). |
-| `icon` | no | Same format as the top-level `icon`. |
+| `icon` | no | This command's icon in the main search, overriding the top-level `icon`. Same format. |
 | `mode` | yes | `"view"`: Enter opens a view; the extension must send `ui/render` (or `ui/push`) while handling `command/run`. `"no-view"`: runs in the background and the panel stays on the main search; use `ui/toast` for feedback and `panel/close` to hide. |
+
+## Icons
+
+Each command row in the main search shows an icon: the command's own `icon` if it has
+one, else the extension's top-level `icon`, else a generic one. So give the extension
+one icon for its identity and override it where a command deserves its own:
+
+```json
+"icon": "icons/bitwarden.svg",
+"commands": [
+  { "id": "search", "title": "Search Vault", "icon": "icons/search.svg", "mode": "view" },
+  { "id": "authenticator", "title": "Authenticator", "icon": "icons/authenticator.svg", "mode": "view" },
+  { "id": "sync", "title": "Sync Vault", "mode": "no-view" }
+]
+```
+
+Here Sync Vault shows `bitwarden.svg`.
+
+- **Formats:** an emoji or up to a few characters of text (`"🔑"`, `"AB"`), or a file
+  ending in `.png`, `.svg`, `.jpg`, `.jpeg`, `.gif` or `.webp`, relative to the
+  extension folder (`"icons/search.svg"`). Validation fails if the file is missing or
+  the path leaves the folder.
+- **Size:** rows draw icons at 24×24 points (16 in the Settings sidebar, 40 on the
+  extension's settings page). Use SVG, or PNG at 64×64 or larger. A filled, rounded
+  square background reads well on the dark translucent panel.
+- **Served safely:** files are served as `icon://localhost/ext/<id>/<path>`, only from
+  inside your folder. Changes show up when the folder's files change (dev extensions
+  reload automatically).
+- The same format works for `icon` in list items, actions, accessories and empty views
+  (see [protocol.md](protocol.md#icons)).
+- Don't copy other companies' logos; draw your own.
 
 ## `preferences[]`
 

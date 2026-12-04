@@ -10,6 +10,7 @@
     "action/run":     { "direction": "host->extension", "kind": "request",      "params": "ActionRunParams",    "result": "EmptyResult" },
     "query/changed":  { "direction": "host->extension", "kind": "notification", "params": "QueryChangedParams" },
     "view/popped":    { "direction": "host->extension", "kind": "notification", "params": "ViewPoppedParams" },
+    "view/closed":    { "direction": "host->extension", "kind": "notification", "params": "EmptyParams", "description": "All views of the extension's open command are gone (panel hidden, Esc on the root view, or another command took the panel). Stop timers and drop data kept only for the view." },
     "cancel":         { "direction": "host->extension", "kind": "notification", "params": "CancelParams" },
     "shutdown":       { "direction": "host->extension", "kind": "notification", "params": "EmptyParams" },
 

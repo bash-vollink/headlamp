@@ -591,7 +591,7 @@ fn test(args: &[String]) -> i32 {
         let comment_only = step
             .as_object()
             .is_some_and(|o| o.len() == 1 && o.contains_key("comment"));
-        if step.get("expect").is_none() && !comment_only {
+        if step.get("expect").is_none() && step.get("expectNone").is_none() && !comment_only {
             cursor = host.messages.lock().len();
         }
         if let Some(cmd) = step.get("run").and_then(Value::as_str) {
@@ -616,6 +616,25 @@ fn test(args: &[String]) -> i32 {
             check(r, &format!("action/run {a}"));
         } else if step.get("pop").is_some() {
             rt.notify(&ext_id, "view/popped", json!({}));
+        } else if step.get("close").is_some() {
+            rt.notify(&ext_id, "view/closed", json!({}));
+        } else if let Some(e) = step.get("expectNone") {
+            // Passes when no matching message arrives within timeoutMs (default 1000).
+            let method = e
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or("ui/render");
+            let timeout =
+                Duration::from_millis(e.get("timeoutMs").and_then(Value::as_u64).unwrap_or(1000));
+            let mut from = cursor;
+            if host.wait_for(&mut from, method, None, None, None, timeout) {
+                host.fail(format!(
+                    "step {n}: expected no {method} within {}ms",
+                    timeout.as_millis()
+                ));
+            } else {
+                host.out(format!("✓ no {method} for {}ms", timeout.as_millis()));
+            }
         } else if let Some(raw) = step.get("send") {
             let line = raw
                 .as_str()

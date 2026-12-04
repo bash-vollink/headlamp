@@ -23,6 +23,9 @@ Anywhere you like, e.g. `~/Code/headlamp-projects/`. Create `headlamp.json`:
 ```
 
 - `id`: lowercase letters, digits and dashes. Command ids follow the same rule.
+- `icon` shows next to your commands in the main search: an emoji, or an image in your
+  folder such as `"icons/projects.svg"`. Any command can set its own `icon` to override
+  it. See [manifest.md](manifest.md#icons).
 - `run.command` is looked up on your login-shell PATH, or use a relative path such as `./bin/projects`.
 - Each effect needs a capability: `open` here. See [manifest.md](manifest.md).
 - For Python use `"run": { "command": "python3", "args": ["-u", "main.py"] }`. The `-u`

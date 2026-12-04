@@ -1,7 +1,7 @@
 # Bitwarden for Headlamp
 
 Search your Bitwarden vault from Headlamp, and copy or paste passwords, usernames,
-TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`).
+TOTP codes and URLs, and keep a live authenticator of your one-time codes. Uses the official [Bitwarden CLI](https://bitwarden.com/help/cli/) (`bw`).
 
 ## Setup
 
@@ -24,6 +24,7 @@ TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/hel
 | --- | --- |
 | Search Vault | Live list of items (favorites first). Unlock form when locked (or, with your own session, how to get a new key). |
 | Lock Vault | `bw lock` and forget the session key. With your own session it only forgets its copy and never runs `bw lock`. |
+| Authenticator | Every login with an authenticator key, with its current code and seconds left, updated live. |
 | Sync Vault | `bw sync` and refresh the list. |
 
 | Key (in the list) | Action |
@@ -36,6 +37,19 @@ TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/hel
 | ⌘⇧N | Copy secure note (concealed, cleared) |
 | ⌘R / ⌘⇧L | Sync / lock vault |
 | ⌘K | All actions |
+
+| Key (in Authenticator) | Action |
+| --- | --- |
+| Enter | Copy the current code (concealed, cleared after 30 s) |
+| ⌘↵ | Paste the code into the frontmost app |
+| ⌘N | Copy the next code (when the current one is about to expire) |
+| ⌘⇧C | Copy username |
+| ⌘R / ⌘⇧L | Sync / lock vault |
+
+The Authenticator understands every key format Bitwarden stores: a plain base32 key,
+`otpauth://totp/…` URIs (SHA-1/256/512, any digits and period) and `steam://` keys
+(Steam Guard codes). Keys it can't read are listed as *Unsupported*. All shortcuts can be
+changed in Settings → Shortcuts.
 
 ## Preferences (Settings → Extensions → Bitwarden)
 
@@ -65,6 +79,10 @@ TOTP codes and URLs. Uses the official [Bitwarden CLI](https://bitwarden.com/hel
 - Only item metadata (name, username, URLs, which fields exist) is kept in memory for
   search. Passwords, TOTP codes and notes are fetched with `bw get` when you ask, and
   never cached or logged.
+- The Authenticator computes codes locally (RFC 6238) so they can update every second.
+  It loads the authenticator keys when it opens and drops them as soon as its view
+  closes (panel hidden, Esc, another command) or the vault locks. Keys and codes are
+  never logged or written to disk.
 - Secret copies are marked `org.nspasteboard.ConcealedType`, so clipboard managers skip them.
 
 ## Tests
@@ -73,6 +91,8 @@ The tests run against a fake `bw` (`test/mock-bw/bw`) and never touch a real vau
 
 ```bash
 headlamp ext test extensions/bitwarden                                          # main flow
+headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/authenticator.json
+node --test extensions/bitwarden/test/totp.test.ts                              # RFC 6238 vectors
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/remember-session.json
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/own-session.json
 headlamp ext test extensions/bitwarden --script extensions/bitwarden/test/own-session-invalid.json

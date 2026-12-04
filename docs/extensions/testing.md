@@ -97,9 +97,11 @@ Steps:
 | `{"query": "<text>"}` | Sends `query/changed` |
 | `{"action": "<actionId>", "item": "<itemId>"?, "form": {…}?}` | Sends `action/run` (with `formValues` from `form`) and waits |
 | `{"pop": true}` | Sends `view/popped`, as if the user pressed Esc |
+| `{"close": true}` | Sends `view/closed`, as if the panel was hidden |
 | `{"send": "<raw line>" or {…}}` | Writes a raw line to the extension's stdin |
 | `{"sleep": <ms>}` | Waits |
 | `{"expect": {…}}` | Waits for a matching message (see below) |
+| `{"expectNone": {"method": "ui/render", "timeoutMs": 1000}}` | Fails if that method arrives within `timeoutMs` (e.g. a timer still running after `close`) |
 | `{"comment": "<text>"}` | Prints a heading; can be added to any step |
 
 Add `"expectError": true` to `run` or `action` steps that should fail.

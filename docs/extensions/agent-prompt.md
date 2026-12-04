@@ -28,6 +28,9 @@ Requirements:
   extensions/sdk/python/headlamp.py, or raw JSON-RPC in any language, is also fine.
 - Never print anything but protocol messages to stdout. Log to stderr.
 - Declare every capability you use (clipboard, paste, open, storage, secrets).
+- Give the extension an icon, and commands their own icons where it helps: draw simple
+  original SVGs under icons/ (no third-party logos) and set "icon" in headlamp.json.
+- A view that updates on a timer must stop it on view/closed (onViewClosed in the SDK).
 - Answer command/run within 10 s and action/run within 30 s. Render isLoading first for
   slow data.
 - Secrets: store them in preferences of type "password" or via secrets/*. Copy them with

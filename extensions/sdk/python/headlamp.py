@@ -106,6 +106,7 @@ class Extension:
         self._on_action = None
         self._on_query = None
         self._on_popped = None
+        self._on_closed = None
         self._on_init = None
         self._next_id = 1
         self._queue = []  # messages read while waiting for a response
@@ -128,6 +129,12 @@ class Extension:
 
     def on_view_popped(self, fn):
         self._on_popped = fn
+        return fn
+
+    def on_view_closed(self, fn):
+        """Every view of the open command is gone (panel hidden, Esc on the root
+        view, or another command took the panel). Stop timers, drop view data."""
+        self._on_closed = fn
         return fn
 
     def on_initialize(self, fn):
@@ -210,6 +217,9 @@ class Extension:
         elif method == "view/popped":
             if self._on_popped:
                 self._on_popped(self.ctx, p.get("viewId"))
+        elif method == "view/closed":
+            if self._on_closed:
+                self._on_closed(self.ctx)
         elif method == "shutdown":
             sys.exit(0)
         elif method == "cancel":

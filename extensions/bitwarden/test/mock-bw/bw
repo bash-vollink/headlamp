@@ -17,6 +17,13 @@ const ITEMS = [
   { id: 'item-bank', name: 'Example Bank', type: 1, favorite: false, notes: null,
     login: { username: 'ada@example.com', password: 'bank-secret-pw', totp: null, uris: [{ uri: 'bank.example.com' }] } },
   { id: 'item-wifi', name: 'Home Wi-Fi', type: 2, favorite: false, notes: 'SSID: Home / key: wifi-secret', login: null },
+  { id: 'item-cloud', name: 'Cloud Console', type: 1, favorite: false, notes: null,
+    login: { username: 'ops@example.com', password: 'cloud-secret-pw', uris: [{ uri: 'console.example.com' }],
+      totp: 'otpauth://totp/Cloud:ops@example.com?secret=GEZDGNBVGY3TQOJQ&issuer=Cloud&algorithm=SHA256&digits=8&period=60' } },
+  { id: 'item-steam', name: 'Steam', type: 1, favorite: false, notes: null,
+    login: { username: 'gamer', password: 'steam-secret-pw', totp: 'steam://JBSWY3DPEHPK3PXP', uris: [] } },
+  { id: 'item-broken', name: 'Broken Key', type: 1, favorite: false, notes: null,
+    login: { username: 'x', password: 'x-secret-pw', totp: 'not a key: 1890!', uris: [] } },
 ]
 const need = () => {
   if (process.env.MOCK_BW_UNAUTH) fail('You are not logged in.')

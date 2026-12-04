@@ -4,8 +4,8 @@ A fast, personal macOS launcher (Raycast replacement), built with Tauri 2: a
 Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
 
 Status: application search, plus an **extension system**: extensions in any
-language, speaking JSON-RPC over stdio, with list/detail/form views. A Bitwarden
-extension is included. Clipboard history, window management and AI chat come
+language, speaking JSON-RPC over stdio, with list/detail/form views and their own icons. A Bitwarden
+extension (vault search and a live authenticator) is included. Clipboard history, window management and AI chat come
 later as *providers*; see [AGENTS.md](AGENTS.md).
 
 ## Requirements

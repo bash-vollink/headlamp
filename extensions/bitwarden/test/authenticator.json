@@ -1,0 +1,39 @@
+{
+  "preferences": { "bwPath": "./test/mock-bw/bw", "clearClipboardSeconds": 30, "rememberSession": false },
+  "steps": [
+    { "comment": "locked vault → unlock form, then straight back to the Authenticator" },
+    { "run": "authenticator" },
+    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "unlock" } },
+    { "action": "unlock", "form": { "password": "correct horse battery staple" } },
+    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "authenticator" } },
+
+    { "comment": "only logins with a key; favorites first, then by name" },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/id", "equals": "item-github" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/1/subtitle", "equals": "Can't read this authenticator key" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/2/id", "equals": "item-cloud" } },
+    { "expect": { "method": "ui/render", "path": "/view/items/3/id", "equals": "item-steam" } },
+
+    { "comment": "codes refresh every second while the view is open" },
+    { "sleep": 1100 },
+    { "expect": { "method": "ui/render", "path": "/view/items/0/accessories/1/tag" } },
+
+    { "comment": "copies are concealed and expire" },
+    { "action": "copy-code", "item": "item-github" },
+    { "expect": { "method": "clipboard/copy", "path": "/concealed", "equals": true } },
+    { "expect": { "method": "clipboard/copy", "path": "/clearAfterMs", "equals": 30000 } },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Code copied" } },
+    { "action": "copy-next-code", "item": "item-cloud" },
+    { "expect": { "method": "ui/toast", "path": "/title", "equals": "Next code copied" } },
+    { "action": "paste-code", "item": "item-steam" },
+    { "expect": { "method": "clipboard/paste", "path": "/concealed", "equals": true } },
+
+    { "comment": "closing the panel stops the countdown and drops the keys" },
+    { "close": true },
+    { "sleep": 100 },
+    { "expectNone": { "method": "ui/render", "timeoutMs": 1500 } },
+
+    { "comment": "Search Vault still works afterwards" },
+    { "run": "search" },
+    { "expect": { "method": "ui/render", "path": "/view/id", "equals": "vault" } }
+  ]
+}

@@ -1,6 +1,7 @@
 // Bitwarden extension for Headlamp. Docs: README.md next to this file.
 import { BwLockedError, BwMissingError, bwOut, readShellSession, runBw, toMetadata, type BwStatus, type VaultItem } from './bw.ts'
 import { run, type Context, type SdkAction, type SdkListItem } from './lib/headlamp.ts'
+import { formatCode, parseTotp, secondsLeft, totpCode, type TotpSpec } from './totp.ts'
 
 const SESSION_KEY = 'session'
 
@@ -8,6 +9,14 @@ const SESSION_KEY = 'session'
 // the session key (unless "Remember unlock in Keychain" is on).
 let session: string | null = null
 let items: VaultItem[] | null = null
+/** Which command is open, so unlock and "Check Again" return to it. */
+let mode: 'vault' | 'authenticator' = 'vault'
+// Authenticator keys (TOTP seeds), loaded when the Authenticator opens and
+// dropped as soon as its view closes or the vault locks. Never logged.
+let otp: Map<string, TotpSpec | null> | null = null
+let ticker: ReturnType<typeof setTimeout> | null = null
+/** The Authenticator's view is on screen (cleared by view/closed). */
+let authOpen = false
 
 const bwPath = (ctx: Context) => String(ctx.preferences.bwPath || 'bw')
 const clearMs = (ctx: Context) => Math.max(0, Number(ctx.preferences.clearClipboardSeconds ?? 30)) * 1000
@@ -39,6 +48,7 @@ async function loadSession(ctx: Context): Promise<string | null> {
 async function forgetSession(ctx: Context) {
   session = null
   items = null
+  closeAuthenticator()
   if (!userManaged(ctx)) await ctx.secrets.delete(SESSION_KEY).catch(() => {})
 }
 
@@ -68,7 +78,7 @@ function missingView(ctx: Context, detail: string) {
       'If `bw` lives somewhere unusual, set its path in **Configure Bitwarden**.',
     ].join('\n'),
     actions: [
-      { id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) },
+      { id: 'retry', title: 'Check Again', onAction: () => start(ctx) },
       { id: 'docs', title: 'Open Bitwarden CLI Docs', shortcut: { key: 'o', modifiers: ['cmd'] }, onAction: () => ctx.open('https://bitwarden.com/help/cli/') },
     ],
   })
@@ -90,7 +100,7 @@ function loginView(ctx: Context) {
       '',
       'Then come back and press Enter.',
     ].join('\n'),
-    actions: [{ id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) }],
+    actions: [{ id: 'retry', title: 'Check Again', onAction: () => start(ctx) }],
   })
 }
 
@@ -118,7 +128,7 @@ function sessionView(ctx: Context) {
         ? 'Then try again.'
         : 'Then paste it into **Headlamp Settings → Extensions → Bitwarden → Session key**, or switch **Vault session** to let Headlamp unlock with your master password.',
     ].join('\n'),
-    actions: [{ id: 'retry', title: 'Check Again', onAction: () => searchCommand(ctx) }],
+    actions: [{ id: 'retry', title: 'Check Again', onAction: () => start(ctx) }],
   })
 }
 
@@ -232,7 +242,15 @@ function itemActions(ctx: Context, it: VaultItem): SdkAction[] {
 
 // ---------------------------------------------------------------- behaviour
 
+/** Re-run whichever command is open (after "Check Again"). */
+function start(ctx: Context) {
+  return mode === 'authenticator' ? authenticatorCommand(ctx) : searchCommand(ctx)
+}
+
 async function searchCommand(ctx: Context) {
+  mode = 'vault'
+  authOpen = false
+  closeAuthenticator()
   // Show cached items at once; refresh state in the background.
   if (items && session) {
     listView(ctx)
@@ -275,6 +293,7 @@ async function unlock(ctx: Context, password: string, email?: string | null) {
     }
     session = r.stdout.trim()
     if (remember(ctx)) await ctx.secrets.set(SESSION_KEY, session)
+    if (mode === 'authenticator') return await loadAuthenticator(ctx)
     listView(ctx, true)
     await loadItems(ctx)
     listView(ctx)
@@ -288,6 +307,7 @@ function handleError(ctx: Context, e: unknown) {
   if (e instanceof BwLockedError) {
     session = null
     items = null
+    closeAuthenticator()
     return lockedView(ctx, undefined, 'The vault is locked.')
   }
   ctx.log('bitwarden error:', (e as Error).message)
@@ -325,6 +345,7 @@ async function lock(ctx: Context, fromView = false) {
     // `bw lock` would invalidate the user's own session key; just drop our copy.
     session = null
     items = null
+    closeAuthenticator()
     ctx.toast('Not locked: you manage the Bitwarden session', {
       style: 'info',
       message: 'Run `bw lock` yourself, or switch Vault session in Settings',
@@ -360,9 +381,167 @@ async function sync(ctx: Context, fromView = false) {
   }
 }
 
+// ---------------------------------------------------------------- authenticator
+
+/** Live TOTP codes for every login with an authenticator key. */
+async function authenticatorCommand(ctx: Context) {
+  mode = 'authenticator'
+  closeAuthenticator()
+  authOpen = true
+  authView(ctx, true)
+  try {
+    const st = await status(ctx)
+    if (st.status === 'unauthenticated') return loginView(ctx)
+    if (st.status === 'locked') {
+      session = null
+      return lockedView(ctx, st.userEmail)
+    }
+    await loadAuthenticator(ctx)
+  } catch (e) {
+    handleError(ctx, e)
+  }
+}
+
+async function loadAuthenticator(ctx: Context) {
+  const raw: any[] = JSON.parse(await bwOut(bwPath(ctx), ['list', 'items'], { session }))
+  items = toMetadata(raw)
+  // Closed while bw was running: keep no keys.
+  if (!authOpen || mode !== 'authenticator') return
+  const keys = new Map<string, TotpSpec | null>()
+  for (const it of raw) {
+    if (it.login?.totp) keys.set(String(it.id), parseTotp(String(it.login.totp)))
+  }
+  otp = keys
+  authView(ctx)
+  tick(ctx)
+}
+
+/** Re-render on every second boundary so codes and countdowns stay current. */
+function tick(ctx: Context) {
+  if (ticker) clearTimeout(ticker)
+  ticker = setTimeout(() => {
+    if (!otp || mode !== 'authenticator') return
+    authView(ctx)
+    tick(ctx)
+  }, 1000 - (Date.now() % 1000) + 5)
+}
+
+/** Stop the countdown and forget the keys. */
+function closeAuthenticator() {
+  if (ticker) clearTimeout(ticker)
+  ticker = null
+  otp = null
+}
+
+function authView(ctx: Context, loading = false) {
+  const now = Date.now()
+  const rows: SdkListItem[] = (items ?? [])
+    .filter((it) => otp?.has(it.id))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+    .map((it) => {
+      const spec = otp!.get(it.id)
+      const base = {
+        id: it.id,
+        title: it.name,
+        icon: 'icons/authenticator.svg',
+        keywords: [it.username ?? '', ...it.uris.map(host)].filter(Boolean),
+      }
+      if (!spec) {
+        return { ...base, subtitle: "Can't read this authenticator key", accessories: [{ tag: 'Unsupported' }] }
+      }
+      const left = secondsLeft(spec, now)
+      return {
+        ...base,
+        subtitle: it.username,
+        accessories: [
+          { text: formatCode(totpCode(spec, now), spec.steam) },
+          { tag: `${left}s`, tooltip: 'Seconds until the code changes' },
+        ],
+        actions: codeActions(ctx, it),
+      }
+    })
+  ctx.render({
+    type: 'list',
+    id: 'authenticator',
+    title: 'Authenticator',
+    isLoading: loading,
+    searchBarPlaceholder: 'Search one-time codes…',
+    items: rows,
+    emptyView: loading
+      ? { title: 'Loading codes…' }
+      : { title: 'No authenticator keys', description: 'Add an authenticator key (TOTP) to a login in Bitwarden, then Sync Vault (⌘R).' },
+    actions: [
+      { id: 'sync', title: 'Sync Vault', shortcut: { key: 'r', modifiers: ['cmd'] }, onAction: () => syncAuthenticator(ctx) },
+      { id: 'lock', title: 'Lock Vault', style: 'destructive', shortcut: { key: 'l', modifiers: ['cmd', 'shift'] }, onAction: () => lock(ctx, true) },
+    ],
+  })
+}
+
+function codeActions(ctx: Context, it: VaultItem): SdkAction[] {
+  const acts: SdkAction[] = [
+    { id: 'copy-code', title: 'Copy Code', onAction: () => copyCode(ctx, it, false) },
+    { id: 'paste-code', title: 'Paste Code', shortcut: { key: 'enter', modifiers: ['cmd'] }, onAction: () => pasteCode(ctx, it) },
+    { id: 'copy-next-code', title: 'Copy Next Code', shortcut: { key: 'n', modifiers: ['cmd'] }, onAction: () => copyCode(ctx, it, true) },
+  ]
+  if (it.username) {
+    acts.push({
+      id: 'copy-username',
+      title: 'Copy Username',
+      shortcut: { key: 'c', modifiers: ['cmd', 'shift'] },
+      onAction: async () => {
+        await ctx.copy(it.username!)
+        ctx.toast('Username copied', { style: 'success' })
+        ctx.closePanel()
+      },
+    })
+  }
+  return acts
+}
+
+/** The current (or next) code, computed when the action runs, not when it was shown. */
+function codeFor(it: VaultItem, next: boolean): { code: string; left: number } | null {
+  const spec = otp?.get(it.id)
+  if (!spec) return null
+  const now = Date.now() + (next ? spec.period * 1000 : 0)
+  return { code: totpCode(spec, now), left: secondsLeft(spec) + (next ? spec.period : 0) }
+}
+
+async function copyCode(ctx: Context, it: VaultItem, next: boolean) {
+  const c = codeFor(it, next)
+  if (!c) return ctx.toast('No code for this item', { style: 'failure' })
+  const ms = clearMs(ctx)
+  await ctx.copy(c.code, ms ? { concealed: true, clearAfterMs: ms } : { concealed: true })
+  ctx.toast(next ? 'Next code copied' : 'Code copied', { style: 'success', message: `Valid for ${c.left} s` })
+  ctx.closePanel()
+}
+
+async function pasteCode(ctx: Context, it: VaultItem) {
+  const c = codeFor(it, false)
+  if (!c) return ctx.toast('No code for this item', { style: 'failure' })
+  const ms = clearMs(ctx)
+  await ctx.paste(c.code, ms ? { concealed: true, clearAfterMs: ms } : { concealed: true })
+}
+
+async function syncAuthenticator(ctx: Context) {
+  try {
+    authView(ctx, true)
+    await bwOut(bwPath(ctx), ['sync'], { session: await loadSession(ctx), timeoutMs: 60_000 })
+    await loadAuthenticator(ctx)
+    ctx.toast('Vault synced', { style: 'success' })
+  } catch (e) {
+    handleError(ctx, e)
+  }
+}
+
 run({
+  // The panel was hidden or another command opened: stop re-rendering, drop the keys.
+  onViewClosed: () => {
+    authOpen = false
+    closeAuthenticator()
+  },
   commands: {
     search: (ctx) => searchCommand(ctx),
+    authenticator: (ctx) => authenticatorCommand(ctx),
     // No-view commands answer at once and finish in the background (bw can be slow).
     lock: (ctx) => {
       void lock(ctx)

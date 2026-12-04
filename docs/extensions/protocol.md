@@ -31,6 +31,7 @@ user runs a command ──▶ spawn process (lazy, once)
 user types (filtering: extension) → query/changed (notification)
 user picks an action    → action/run             (request, 30 s timeout)
 user presses Esc        → view/popped            (notification)
+panel hides / Esc on root / other command opens → view/closed (notification)
 idle for idleTimeoutSeconds, no view open → shutdown (notification), then SIGKILL to the process group after 500 ms
 ```
 
@@ -154,6 +155,18 @@ The user pressed Esc and Headlamp popped your top view (it already did, so don't
 
 ```json
 → {"jsonrpc":"2.0","method":"view/popped","params":{"viewId":"details"}}
+```
+
+### `view/closed` (notification)
+
+Every view of your open command is gone: the panel was hidden, the user pressed Esc on
+the root view, or another command (yours or not) took the panel. Sent only if your
+process is running. Stop timers that re-render (views sent now are ignored), and drop
+data you kept only for the view. SDKs: `onViewClosed` (TS), `@ext.on_view_closed`
+(Python).
+
+```json
+→ {"jsonrpc":"2.0","method":"view/closed","params":{}}
 ```
 
 ### `cancel` (notification)
@@ -302,7 +315,9 @@ Remote images aren't loaded; `data:` image URIs work. `metadata` is shown as a l
 #### Icons
 
 Anywhere an `icon` appears: an emoji or a short text (`"🔑"`, `"AB"`), or a path to a
-`.png`/`.svg`/`.jpg` relative to your extension folder (`"icons/key.png"`).
+`.png`/`.svg`/`.jpg`/`.jpeg`/`.gif`/`.webp` relative to your extension folder
+(`"icons/key.png"`). Command icons in the main search come from the manifest (see
+[manifest.md](manifest.md#icons)).
 
 ### `ui/pop` (notification)
 

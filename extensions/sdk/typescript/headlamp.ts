@@ -83,6 +83,12 @@ export interface ExtensionDefinition {
   /** Fallback for actions without an inline onAction. */
   onAction?(ctx: Context, ev: ActionEvent): unknown | Promise<unknown>
   onViewPopped?(ctx: Context, viewId?: string): unknown | Promise<unknown>
+  /**
+   * Every view of your open command is gone: the panel was hidden, the user
+   * pressed Esc on the root view, or another command took the panel. Stop
+   * timers that re-render, and drop data you kept only for the view.
+   */
+  onViewClosed?(ctx: Context): unknown | Promise<unknown>
 }
 
 export class HeadlampError extends Error {
@@ -239,6 +245,9 @@ export function run(def: ExtensionDefinition): void {
       case 'view/popped':
         if (handlerStack.length > 1) handlerStack.pop()
         return def.onViewPopped?.(ctx, params.viewId)
+      case 'view/closed':
+        handlerStack.splice(1)
+        return def.onViewClosed?.(ctx)
       case 'cancel':
         aborts.get(params.id)?.abort()
         return

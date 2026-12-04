@@ -439,15 +439,16 @@ impl GuiHost {
         self.new_session_raw(ext.id(), &ext.manifest.name, command_id, title, kind)
     }
 
-    /// Replace the current session (telling a native one it ended).
+    /// Replace the current session, telling a native handler it ended and an
+    /// extension that its command's views are gone (`view/closed`).
     fn set_session(&self, new: Option<Session>) {
         let old = std::mem::replace(&mut *self.session.lock(), new);
-        if let Some(Session {
-            kind: SessionKind::Native(h),
-            ..
-        }) = old
-        {
-            h.ended();
+        match old.map(|s| (s.kind, s.ext_id)) {
+            Some((SessionKind::Native(h), _)) => h.ended(),
+            Some((SessionKind::Command, ext_id)) => {
+                self.runtime().notify(&ext_id, "view/closed", json!({}))
+            }
+            _ => {}
         }
     }
 

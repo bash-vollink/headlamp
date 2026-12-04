@@ -215,6 +215,7 @@ export type HostToExtensionMethod =
   | 'action/run'
   | 'query/changed'
   | 'view/popped'
+  | 'view/closed'
   | 'cancel'
   | 'shutdown'
 

@@ -12,6 +12,8 @@ Short recipes. TypeScript uses the SDK (`lib/headlamp.ts`); Python uses
 - [Secrets and the clipboard](#secrets-and-the-clipboard)
 - [Paste into the frontmost app](#paste-into-the-frontmost-app)
 - [No-view commands](#no-view-commands)
+- [Views that update on a timer](#views-that-update-on-a-timer)
+- [Icons for your commands](#icons-for-your-commands)
 - [Storage](#storage)
 - [Wrapping a CLI tool](#wrapping-a-cli-tool)
 
@@ -213,6 +215,48 @@ async 'random-greeting'(ctx) {
 
 While a no-view command runs, Headlamp shows "Running <title>…". It shows a failure toast
 if you answer with an error.
+
+## Views that update on a timer
+
+A clock, a countdown or one-time codes: re-render on a timer while the view is open, and
+stop when `view/closed` arrives (panel hidden, Esc on the root, another command opened).
+Re-rendering keeps the user's search text and selection. Compute values when an action
+runs, not from what was last shown. Full example: the Bitwarden Authenticator
+(`extensions/bitwarden/index.ts`).
+
+```ts
+let timer: ReturnType<typeof setTimeout> | null = null
+function tick(ctx: Context) {
+  render(ctx)
+  timer = setTimeout(() => tick(ctx), 1000 - (Date.now() % 1000)) // on the second
+}
+run({
+  commands: { clock: (ctx) => tick(ctx) },
+  onViewClosed: () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+  },
+})
+```
+
+Test it with `{"close": true}` then `{"expectNone": {"method": "ui/render"}}` (see
+[testing.md](testing.md)).
+
+## Icons for your commands
+
+Put images in your folder and point the manifest at them: the top-level `icon` is the
+default for every command; a command's own `icon` overrides it.
+
+```json
+"icon": "icons/weather.svg",
+"commands": [
+  { "id": "forecast", "title": "Forecast", "mode": "view" },
+  { "id": "radar", "title": "Radar", "icon": "icons/radar.svg", "mode": "view" },
+  { "id": "refresh", "title": "Refresh Weather", "icon": "🔄", "mode": "no-view" }
+]
+```
+
+Details (formats, sizes): [manifest.md](manifest.md#icons).
 
 ## Storage
 

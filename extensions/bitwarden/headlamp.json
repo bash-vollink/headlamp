@@ -3,13 +3,14 @@
   "id": "bitwarden",
   "name": "Bitwarden",
   "version": "1.0.0",
-  "description": "Search your Bitwarden vault and copy or paste passwords, usernames, TOTP codes and URLs. Uses the official Bitwarden CLI (bw).",
-  "icon": "🔐",
+  "description": "Search your Bitwarden vault and copy or paste passwords, usernames, TOTP codes and URLs, with a live authenticator for one-time codes. Uses the official Bitwarden CLI (bw).",
+  "icon": "icons/bitwarden.svg",
   "run": { "command": "node", "args": ["index.ts"] },
   "commands": [
-    { "id": "search", "title": "Search Vault", "subtitle": "Passwords, TOTP, URLs", "keywords": ["password", "bitwarden", "login", "totp", "2fa", "vault"], "mode": "view" },
-    { "id": "lock", "title": "Lock Vault", "keywords": ["bitwarden", "password"], "mode": "no-view" },
-    { "id": "sync", "title": "Sync Vault", "keywords": ["bitwarden", "password", "refresh"], "mode": "no-view" }
+    { "id": "search", "title": "Search Vault", "subtitle": "Passwords, TOTP, URLs", "icon": "icons/search.svg", "keywords": ["password", "bitwarden", "login", "totp", "2fa", "vault"], "mode": "view" },
+    { "id": "authenticator", "title": "Authenticator", "subtitle": "Live one-time codes", "icon": "icons/authenticator.svg", "keywords": ["bitwarden", "otp", "totp", "2fa", "mfa", "one-time", "code", "authenticator"], "mode": "view" },
+    { "id": "lock", "title": "Lock Vault", "icon": "icons/lock.svg", "keywords": ["bitwarden", "password"], "mode": "no-view" },
+    { "id": "sync", "title": "Sync Vault", "icon": "icons/sync.svg", "keywords": ["bitwarden", "password", "refresh"], "mode": "no-view" }
   ],
   "preferences": [
     { "id": "bwPath", "title": "Bitwarden CLI path", "type": "text", "default": "bw", "description": "Command name or full path of the bw CLI. Install it with: brew install bitwarden-cli" },
