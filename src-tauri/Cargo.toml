@@ -1,6 +1,7 @@
 [package]
 name = "headlamp"
 version = "0.3.0"
+license = "MIT"
 description = "A fast, extensible macOS launcher"
 edition = "2024"
 rust-version = "1.92"
