@@ -1,0 +1,107 @@
+# Publish a release: push a tag that matches the app version, e.g.
+#   scripts/version.sh minor && git commit -am "Release 0.3.0" && git tag v0.3.0 && git push --follow-tags
+# Builds on Apple Silicon, signs with the Developer ID certificate, notarizes,
+# signs the update and publishes Headlamp.zip, Headlamp.app.tar.gz(.sig) and
+# latest.json (what installed copies check) to a GitHub release.
+#
+# Repository secrets (see README → Releases and updates):
+#   MACOS_CERTIFICATE_P12          base64 of the Developer ID Application .p12
+#   MACOS_CERTIFICATE_PASSWORD     its export password
+#   NOTARY_API_KEY_P8              base64 of the App Store Connect API key (.p8)
+#   NOTARY_API_KEY_ID, NOTARY_API_ISSUER
+#   TAURI_SIGNING_PRIVATE_KEY      contents of ~/.tauri/headlamp-updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number is the commit count
+
+      - name: Check the tag matches the version
+        run: |
+          v=$(node -p 'require("./package.json").version')
+          [[ "v$v" == "$GITHUB_REF_NAME" ]] || { echo "tag $GITHUB_REF_NAME != version $v"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      - name: Tests
+        run: |
+          (cd src-tauri && cargo test --quiet)
+          npm run lint
+          npm run test:ext
+
+      - name: Import the signing certificate
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          KC=$RUNNER_TEMP/signing.keychain-db
+          KC_PW=$(openssl rand -base64 24)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Build, sign, notarize, sign the update
+        env:
+          NOTARY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          HEADLAMP_NOTARY_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          HEADLAMP_NOTARY_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          HEADLAMP_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export HEADLAMP_NOTARY_KEY=$RUNNER_TEMP/notary.p8
+          echo "$NOTARY_P8" | base64 --decode > "$HEADLAMP_NOTARY_KEY"
+          # Notes for the update prompt: commit subjects since the previous tag.
+          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          export HEADLAMP_RELEASE_NOTES=$(git log --format='- %s' ${prev:+$prev..}"$GITHUB_REF_NAME" | head -20)
+          scripts/build.sh --release
+          rm -f "$HEADLAMP_NOTARY_KEY"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          UPD=src-tauri/target/release/bundle/updater
+          ditto -c -k --keepParent src-tauri/target/release/bundle/macos/Headlamp.app "$UPD/Headlamp.zip"
+          node -p 'require("./'"$UPD"'/latest.json").notes' > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --title "Headlamp ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "$UPD/Headlamp.zip" "$UPD/Headlamp.app.tar.gz" "$UPD/Headlamp.app.tar.gz.sig" "$UPD/latest.json"
+
+      - name: Remove the temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

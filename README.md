@@ -79,6 +79,52 @@ The build number (`CFBundleVersion`) is the git commit count, set by
 Settings sidebar, in the menu bar menu, and with `headlamp --version`. Builds made
 without build.sh say "dev build".
 
+### Releases and updates
+
+Installed copies check GitHub Releases (`bash-vollink/headlamp`, the
+`latest.json` asset) a minute after launch and every 6 hours, and ask
+**Install and Restart** or **Later** when a newer version is out. "Later" waits until
+the next launch; the menu bar menu then shows **Install Update …**. **Check for
+Updates** is in the search, the menu bar menu and the Settings sidebar. Dev builds only
+check when asked. `"check_for_updates": false` in config.json turns background checks off.
+
+Updates are verified with the update signing key (public half in
+`tauri.conf.json` → `plugins.updater`, with `requireSignedVersion` so an old release
+can't be passed off as new) on top of Apple's Developer ID signature and notarization.
+The private key is `~/.tauri/headlamp-updater.key`; its password is in the Keychain
+(`headlamp-updater-key-password`). **Back both up** (e.g. in your password manager): without
+them, installed copies can't take updates and need one manual reinstall.
+
+To publish a release, bump the version and push a tag; `.github/workflows/release.yml`
+tests, builds, signs, notarizes, signs the update and creates the release:
+
+```bash
+scripts/version.sh minor
+git commit -am "Release $(node -p 'require("./package.json").version')"
+git tag "v$(node -p 'require("./package.json").version')" && git push --follow-tags
+```
+
+`scripts/build.sh --release` makes the same update files locally
+(`src-tauri/target/release/bundle/updater/`).
+
+One-time repository secrets for the workflow (run in the repo; `gh secret set` reads
+the value from stdin or prompts, so nothing lands in your shell history):
+
+```bash
+# Developer ID certificate: Keychain Access → My Certificates → "Developer ID Application: …"
+# → Export… → Headlamp.p12 with a password. Delete the .p12 afterwards.
+base64 -i Headlamp.p12 | gh secret set MACOS_CERTIFICATE_P12
+gh secret set MACOS_CERTIFICATE_PASSWORD
+# Notarization: App Store Connect → Users and Access → Integrations → Team Keys → +
+# (Developer access) → download AuthKey_<ID>.p8 (only once!).
+base64 -i AuthKey_XXXXXXXXXX.p8 | gh secret set NOTARY_API_KEY_P8
+gh secret set NOTARY_API_KEY_ID
+gh secret set NOTARY_API_ISSUER
+# Update signing key
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/headlamp-updater.key
+security find-generic-password -a "$USER" -s headlamp-updater-key-password -w | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+```
+
 ## Use
 
 | Key | Action |

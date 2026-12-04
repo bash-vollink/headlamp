@@ -1,6 +1,6 @@
 [package]
 name = "headlamp"
-version = "0.2.0"
+version = "0.3.0"
 description = "A fast, extensible macOS launcher"
 edition = "2024"
 rust-version = "1.92"
@@ -37,6 +37,8 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "tiff", "jpeg"] }
 flate2 = "1"
 ureq = { version = "3.5.2", features = ["json"] }
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-dialog = "2.8.4"
 
 [profile.release]
 codegen-units = 1

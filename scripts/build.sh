@@ -6,6 +6,9 @@
 #                                    /Applications/Headlamp.app and relaunch it
 #   scripts/build.sh --no-notarize   skip notarization (local testing only)
 #   scripts/build.sh --skip-build    re-sign/notarize the existing bundle
+#   scripts/build.sh --release       ...also write the signed update files
+#                                    (Headlamp.app.tar.gz, .sig, latest.json) to
+#                                    src-tauri/target/release/bundle/updater/
 #
 # Version: package.json's version (bump with scripts/version.sh). Build number
 # (CFBundleVersion): the git commit count; uncommitted changes add "-dirty" to the
@@ -14,17 +17,23 @@
 # Env: HEADLAMP_SIGN_IDENTITY  codesigning identity (SHA-1 or name); default: the
 #                              only "Developer ID Application" identity
 #      HEADLAMP_NOTARY_PROFILE notarytool keychain profile (default bv-notary)
+#      HEADLAMP_NOTARY_KEY, HEADLAMP_NOTARY_KEY_ID, HEADLAMP_NOTARY_ISSUER
+#                              App Store Connect API key (.p8 path) instead of a profile (CI)
+#      TAURI_SIGNING_PRIVATE_KEY[_PASSWORD]  update signing key for --release; default:
+#                              ~/.tauri/headlamp-updater.key + its password in the Keychain
+#      HEADLAMP_RELEASE_NOTES  release notes shown in the update prompt
 # Safe to re-run. Credentials stay in the keychain; nothing secret is printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-INSTALL=0 NOTARIZE=1 BUILD=1
+INSTALL=0 NOTARIZE=1 BUILD=1 RELEASE=0
 for a in "$@"; do
   case "$a" in
     --install) INSTALL=1 ;;
     --no-notarize) NOTARIZE=0 ;;
     --skip-build) BUILD=0 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --release) RELEASE=1 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -34,6 +43,12 @@ ENT=src-tauri/Entitlements.plist
 DEST=/Applications/Headlamp.app
 BUNDLE_ID=dev.headlamp.launcher
 PROFILE=${HEADLAMP_NOTARY_PROFILE:-bv-notary}
+if [[ -n "${HEADLAMP_NOTARY_KEY:-}" ]]; then
+  NOTARY_AUTH=(--key "$HEADLAMP_NOTARY_KEY" --key-id "${HEADLAMP_NOTARY_KEY_ID:?}" --issuer "${HEADLAMP_NOTARY_ISSUER:?}")
+else
+  NOTARY_AUTH=(--keychain-profile "$PROFILE")
+fi
+REPO=${HEADLAMP_REPO:-bash-vollink/headlamp}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/headlamp-build.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
@@ -93,7 +108,7 @@ if [[ $NOTARIZE -eq 1 ]]; then
   ZIP=$WORK/Headlamp.zip
   ditto -c -k --keepParent "$APP" "$ZIP"
   OUT=$WORK/notary.json
-  if ! xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait --output-format json >"$OUT" 2>"$WORK/notary.err"; then
+  if ! xcrun notarytool submit "$ZIP" "${NOTARY_AUTH[@]}" --wait --output-format json >"$OUT" 2>"$WORK/notary.err"; then
     cat "$WORK/notary.err" >&2
     if grep -qiE 'keychain.*(item|profile)|profile.*(not found|no )' "$WORK/notary.err"; then
       die "notarytool keychain profile '$PROFILE' not found. Create it once with:
@@ -108,7 +123,7 @@ HEADLAMP_NOTARY_PROFILE to an existing profile. Skip with --no-notarize."
   if [[ "$STATUS" != "Accepted" ]]; then
     if [[ -n "$SUB_ID" ]]; then
       echo "  notarization log:" >&2
-      xcrun notarytool log "$SUB_ID" --keychain-profile "$PROFILE" >&2 || true
+      xcrun notarytool log "$SUB_ID" "${NOTARY_AUTH[@]}" >&2 || true
     fi
     die "notarization ${STATUS:-failed} (submission ${SUB_ID:-none}). See the log above."
   fi
@@ -124,6 +139,40 @@ if [[ $NOTARIZE -eq 1 ]]; then
   spctl -a -vv -t exec "$APP" 2>&1 | sed 's/^/  /'
 else
   echo "  (not notarized: Gatekeeper will reject this copy on other Macs)"
+fi
+
+# --- update files -----------------------------------------------------------------
+if [[ $RELEASE -eq 1 ]]; then
+  step "Writing signed update files"
+  [[ $NOTARIZE -eq 1 ]] || die "--release needs notarization (drop --no-notarize)"
+  UPD=src-tauri/target/release/bundle/updater
+  rm -rf "$UPD" && mkdir -p "$UPD"
+  COPYFILE_DISABLE=1 tar -C "$(dirname "$APP")" -czf "$UPD/Headlamp.app.tar.gz" Headlamp.app
+  if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
+    export TAURI_SIGNING_PRIVATE_KEY_PATH=${TAURI_SIGNING_PRIVATE_KEY_PATH:-$HOME/.tauri/headlamp-updater.key}
+    [[ -f $TAURI_SIGNING_PRIVATE_KEY_PATH ]] || die "no update signing key at $TAURI_SIGNING_PRIVATE_KEY_PATH"
+    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(security find-generic-password -a "$USER" -s headlamp-updater-key-password -w)
+  fi
+  npx tauri signer sign --app-version "$VERSION" "$UPD/Headlamp.app.tar.gz" >/dev/null
+  case "$(uname -m)" in arm64) ARCH=aarch64 ;; *) ARCH=x86_64 ;; esac
+  node - "$UPD" "$VERSION" "$REPO" "$ARCH" <<'JS'
+const fs = require('fs')
+const [dir, version, repo, arch] = process.argv.slice(2)
+const manifest = {
+  version,
+  notes: process.env.HEADLAMP_RELEASE_NOTES || '',
+  pub_date: new Date().toISOString(),
+  platforms: {
+    [`darwin-${arch}`]: {
+      signature: fs.readFileSync(`${dir}/Headlamp.app.tar.gz.sig`, 'utf8').trim(),
+      url: `https://github.com/${repo}/releases/download/v${version}/Headlamp.app.tar.gz`,
+    },
+  },
+}
+fs.writeFileSync(`${dir}/latest.json`, JSON.stringify(manifest, null, 2) + '\n')
+JS
+  ls -lh "$UPD" | sed 's/^/  /'
 fi
 
 # --- install --------------------------------------------------------------------

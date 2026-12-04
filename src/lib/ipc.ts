@@ -191,6 +191,7 @@ export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null
 export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings_set_answers', { ...a })
 export const settingsSetHyper = (h: Pick<HyperSettings, 'enabled' | 'key' | 'includeShift' | 'alone'>) =>
   invoke<void>('settings_set_hyper', { enabled: h.enabled, key: h.key, includeShift: h.includeShift, alone: h.alone })
+export const settingsCheckUpdates = () => invoke<void>('settings_check_updates')
 export const settingsRequestAccessibility = () => invoke<void>('settings_request_accessibility')
 export interface SettingsPref {
   id: string

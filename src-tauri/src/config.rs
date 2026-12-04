@@ -51,6 +51,8 @@ pub struct Config {
     pub answers: AnswersConfig,
     /// Hyper Key: one key (Caps Lock by default) that acts as ⌃⌥⇧⌘.
     pub hyper: HyperConfig,
+    /// Check GitHub Releases for updates in the background (release builds).
+    pub check_for_updates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,6 +189,7 @@ impl Default for Config {
             action_shortcuts: Default::default(),
             answers: AnswersConfig::default(),
             hyper: HyperConfig::default(),
+            check_for_updates: true,
         }
     }
 }

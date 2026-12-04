@@ -17,6 +17,7 @@ mod providers;
 mod search;
 mod settings;
 mod tray;
+mod updates;
 mod version;
 mod windows;
 
@@ -66,6 +67,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_nspanel::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("icon", |ctx, req| {
             if req.uri().path().starts_with("/ext/") {
                 return extensions_icon(ctx.app_handle(), req.uri().path());
@@ -91,6 +94,7 @@ pub fn run() {
             settings::settings_set_answers,
             settings::settings_set_hyper,
             settings::settings_request_accessibility,
+            settings::settings_check_updates,
             settings::settings_extensions,
             settings::settings_close,
             settings::settings_save_extension_prefs,
@@ -170,6 +174,10 @@ pub fn run() {
 
             panel::init(&handle)?;
             tray::init(&handle)?;
+            updates::start(
+                &handle,
+                app.state::<AppState>().config.read().check_for_updates,
+            );
             hotkey::init(&handle)?;
             bench::maybe_start(&handle);
             Ok(())

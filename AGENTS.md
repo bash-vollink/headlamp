@@ -28,6 +28,10 @@ store-credentials bv-notary …`) in the user's keychain; never print or copy th
 with synthetic keypresses. The app quits cleanly on SIGTERM (stops extensions).
 Entitlements live in `src-tauri/Entitlements.plist` (currently none needed).
 
+**Releases:** pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (see README →
+Releases and updates). Never print or copy the update signing key
+(`~/.tauri/headlamp-updater.key`, password in the Keychain) or any repository secret.
+
 **Versions:** before a build the user will test, bump with `scripts/version.sh minor`
 (features) or `patch` (fixes) and commit it with the change. The build number is the
 git commit count (set by build.sh), so commit before building.
@@ -67,6 +71,7 @@ src-tauri/
   src/panel.rs                NSPanel conversion, show/hide/toggle, positioning, on_main()
   src/hyper.rs                Hyper Key: hidutil key → F18 mapping (merged with the user's), HID event
                               tap adding ⌃⌥⇧⌘ while F18 is held, Caps Lock toggle via IOKit
+  src/updates.rs              update checks (tauri-plugin-updater, GitHub Releases latest.json), Install/Later prompt
   src/version.rs              version (CARGO_PKG_VERSION) + build number/commit from build.sh env
   src/hotkey.rs               global hotkeys from config (launcher, clipboard, win:*, any command); apply() re-registers live
   src/settings.rs             "Headlamp Settings" item, the Settings window (open_page, Edit menu while focused),
@@ -111,7 +116,7 @@ extensions/
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
 docs/extensions/              agent-oriented extension docs
 scripts/                      build.sh (sign/notarize/install; build number = git commit count),
-                              version.sh (bump the version in package.json/Cargo.toml/tauri.conf.json), test-extensions.sh, sync-sdk.sh,
+                              (--release: signed update files), version.sh (bump the version in package.json/Cargo.toml/tauri.conf.json), test-extensions.sh, sync-sdk.sh,
                               mock-openai.py (local OpenAI-compatible server for trying AI chat)
 ```
 

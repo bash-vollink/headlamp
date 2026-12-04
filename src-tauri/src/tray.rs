@@ -13,6 +13,26 @@ const ICON: &[u8] = include_bytes!("../icons/tray/tray-template@2x.png");
 
 static CLIP_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
 static OPEN_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
+static UPDATE_ITEM: OnceLock<MenuItem<tauri::Wry>> = OnceLock::new();
+
+/// "Install Update 0.3.0…" when one is waiting, else "Check for Updates…".
+pub fn set_update_available(version: Option<&str>) {
+    if let Some(item) = UPDATE_ITEM.get() {
+        let _ = item.set_text(match version {
+            Some(v) => format!("Install Update {v}…"),
+            None => "Check for Updates…".into(),
+        });
+        let _ = item.set_enabled(true);
+    }
+}
+
+/// Show download progress in the update item (disabled meanwhile).
+pub fn set_update_progress(text: &str) {
+    if let Some(item) = UPDATE_ITEM.get() {
+        let _ = item.set_text(text);
+        let _ = item.set_enabled(false);
+    }
+}
 
 fn open_label(hotkey: &str) -> String {
     format!("Open Headlamp  ({hotkey})")
@@ -64,6 +84,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
+    let update = MenuItem::with_id(app, "update", "Check for Updates…", true, None::<&str>)?;
+    let _ = UPDATE_ITEM.set(update.clone());
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(
         app,
@@ -76,6 +98,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             &config,
             &sep()?,
             &about,
+            &update,
             &quit,
         ],
     )?;
@@ -94,6 +117,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             "settings" => {
                 crate::settings::open(app);
             }
+            "update" => crate::updates::install_or_check(app),
             "clip-pause" => {
                 let clip = app.state::<AppState>().clipboard.clone();
                 clip.set_paused(app, !clip.is_paused());

@@ -1056,3 +1056,13 @@ html.settings-html #root {
   user-select: text;
   -webkit-user-select: text;
 }
+
+.link-btn {
+  display: block;
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

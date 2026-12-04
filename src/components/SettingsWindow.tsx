@@ -480,7 +480,14 @@ export function SettingsWindow() {
         ))}
         {exts && exts.extensions.length === 0 && <div className="side-empty">No extensions installed</div>}
         <div className="side-spacer" />
-        {version && <div className="side-version">Headlamp {version}</div>}
+        {version && (
+          <div className="side-version">
+            Headlamp {version}
+            <button className="link-btn" onClick={() => void ipc.settingsCheckUpdates()}>
+              Check for Updates
+            </button>
+          </div>
+        )}
         {exts && exts.loadErrors.length > 0 && (
           <div className="side-empty error" title={exts.loadErrors.map((e) => `${e.dir}: ${e.errors.join('; ')}`).join('\n')}>
             ⚠️ {exts.loadErrors.length} failed to load

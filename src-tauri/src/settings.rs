@@ -20,20 +20,35 @@ pub struct SettingsProvider {
 impl SettingsProvider {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            catalog: Arc::new(vec![Item {
-                id: "open".into(),
-                title: "Headlamp Settings".into(),
-                subtitle: Some("Hotkeys and keyboard shortcuts".into()),
-                keywords: vec![
-                    "preferences".into(),
-                    "hotkey".into(),
-                    "shortcut".into(),
-                    "keyboard".into(),
-                    "config".into(),
-                ],
-                icon: Some("text:⚙️".into()),
-                kind: "Command",
-            }]),
+            catalog: Arc::new(vec![
+                Item {
+                    id: "open".into(),
+                    title: "Headlamp Settings".into(),
+                    subtitle: Some("Hotkeys and keyboard shortcuts".into()),
+                    keywords: vec![
+                        "preferences".into(),
+                        "hotkey".into(),
+                        "shortcut".into(),
+                        "keyboard".into(),
+                        "config".into(),
+                    ],
+                    icon: Some("text:⚙️".into()),
+                    kind: "Command",
+                },
+                Item {
+                    id: "updates".into(),
+                    title: "Check for Updates".into(),
+                    subtitle: Some(format!("Headlamp {}", crate::version::short())),
+                    keywords: vec![
+                        "version".into(),
+                        "update".into(),
+                        "upgrade".into(),
+                        "headlamp".into(),
+                    ],
+                    icon: Some("text:⬆️".into()),
+                    kind: "Command",
+                },
+            ]),
         })
     }
 }
@@ -45,8 +60,12 @@ impl Provider for SettingsProvider {
     fn catalog(&self) -> Option<Arc<Vec<Item>>> {
         Some(self.catalog.clone())
     }
-    fn activate(&self, app: &AppHandle, _item_id: &str) -> ProviderResult<Outcome> {
-        open(app);
+    fn activate(&self, app: &AppHandle, item_id: &str) -> ProviderResult<Outcome> {
+        if item_id == "updates" {
+            crate::updates::install_or_check(app);
+        } else {
+            open(app);
+        }
         Ok(Outcome::Hide)
     }
 }
@@ -482,6 +501,12 @@ pub async fn settings_set_hyper(
     tauri::async_runtime::spawn_blocking(move || crate::hyper::apply(&hyper))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// "Check for Updates" from the Settings window.
+#[tauri::command]
+pub fn settings_check_updates(app: AppHandle) {
+    crate::updates::install_or_check(&app);
 }
 
 /// Show macOS's Accessibility prompt (for paste and the Hyper Key).
