@@ -146,13 +146,18 @@ first run:
 ```json
 {
   "hotkey": "Alt+Space",
-  "app_dirs": ["/Applications", "/System/Applications", "/System/Applications/Utilities",
-               "~/Applications", "/System/Library/CoreServices/Finder.app"],
+  "app_dirs": [],
   "rescan_interval_secs": 600,
   "max_results": 50,
   "extension_dev_paths": []
 }
 ```
+
+Apps are always found in the standard places: `/Applications` (and its sub-folders),
+`/System/Applications` (+ `Utilities`), `/System/Library/CoreServices/Applications`
+(Keychain Access, Directory Utility, Archive Utility…), Finder, `~/Applications` and
+Xcode's bundled tools (Simulator, Instruments). `app_dirs` adds more folders (or single
+`.app` paths); older config files that list some standard folders keep working.
 
 `hotkey` uses the tauri-plugin-global-shortcut syntax (`Alt+Space`,
 `CmdOrCtrl+Shift+Space`, ...). Hotkeys and shortcuts are easier to change in

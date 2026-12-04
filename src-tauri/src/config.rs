@@ -9,6 +9,21 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Where macOS and installers put apps; always scanned (missing ones are skipped),
+/// so old config files with a shorter `app_dirs` still find everything.
+pub const STANDARD_APP_DIRS: &[&str] = &[
+    "/Applications",
+    "/System/Applications",
+    "/System/Applications/Utilities",
+    // Keychain Access, Directory Utility, Ticket Viewer, Archive Utility…
+    "/System/Library/CoreServices/Applications",
+    "/System/Library/CoreServices/Finder.app",
+    "~/Applications",
+    // Simulator, Instruments, FileMerge…
+    "/Applications/Xcode.app/Contents/Applications",
+    "/Applications/Xcode.app/Contents/Developer/Applications",
+];
+
 /// Hotkey target of the launcher toggle.
 pub const LAUNCHER: &str = "launcher";
 /// Hotkey target (and global id) of Clipboard History.
@@ -20,9 +35,9 @@ pub struct Config {
     /// Global hotkey that toggles the panel, in tauri-plugin-global-shortcut syntax
     /// (e.g. "Alt+Space", "CmdOrCtrl+Shift+K").
     pub hotkey: String,
-    /// Folders scanned for `.app` bundles (one level deep, plus one level of plain
-    /// sub-folders). Entries may also point straight at a single `.app`.
-    /// A leading `~` expands to the home folder.
+    /// Extra folders scanned for `.app` bundles (one level deep, plus one level of
+    /// plain sub-folders), on top of `STANDARD_APP_DIRS`, which are always scanned.
+    /// Entries may also point straight at a single `.app`. `~` expands.
     pub app_dirs: Vec<String>,
     /// Fallback full rescan interval in seconds (file watching is the primary trigger).
     pub rescan_interval_secs: u64,
@@ -172,13 +187,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             hotkey: "Alt+Space".into(),
-            app_dirs: vec![
-                "/Applications".into(),
-                "/System/Applications".into(),
-                "/System/Applications/Utilities".into(),
-                "~/Applications".into(),
-                "/System/Library/CoreServices/Finder.app".into(),
-            ],
+            app_dirs: Vec::new(),
             rescan_interval_secs: 600,
             max_results: 50,
             extension_dev_paths: Vec::new(),
@@ -307,8 +316,20 @@ impl Config {
             .collect()
     }
 
+    /// `STANDARD_APP_DIRS` plus the user's `app_dirs`, without duplicates.
     pub fn expanded_app_dirs(&self) -> Vec<PathBuf> {
-        self.app_dirs.iter().map(|d| expand_tilde(d)).collect()
+        let mut out: Vec<PathBuf> = Vec::new();
+        for d in STANDARD_APP_DIRS
+            .iter()
+            .copied()
+            .chain(self.app_dirs.iter().map(String::as_str))
+        {
+            let p = expand_tilde(d.trim_end_matches('/'));
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
     }
 }
 
@@ -319,4 +340,43 @@ pub fn expand_tilde(p: &str) -> PathBuf {
         return PathBuf::from(home).join(rest);
     }
     PathBuf::from(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_dirs_include_standard_ones_once() {
+        // An old config with the previous default list, plus an extra folder.
+        let cfg = Config {
+            app_dirs: vec![
+                "/Applications".into(),
+                "/System/Applications/".into(),
+                "/Users/Shared/Apps".into(),
+            ],
+            ..Default::default()
+        };
+        let dirs = cfg.expanded_app_dirs();
+        let core = PathBuf::from("/System/Library/CoreServices/Applications");
+        assert!(dirs.contains(&core), "Keychain Access lives there");
+        assert_eq!(dirs.iter().filter(|d| **d == core).count(), 1);
+        assert_eq!(
+            dirs.iter()
+                .filter(|d| d.as_path() == Path::new("/System/Applications"))
+                .count(),
+            1
+        );
+        assert_eq!(dirs.last().unwrap(), &PathBuf::from("/Users/Shared/Apps"));
+    }
+
+    #[test]
+    fn finds_keychain_access() {
+        let p = Path::new("/System/Library/CoreServices/Applications/Keychain Access.app");
+        if !p.exists() {
+            return; // older macOS kept it in Utilities
+        }
+        let apps = crate::providers::apps::scan::scan(&Config::default().expanded_app_dirs());
+        assert!(apps.iter().any(|a| a.path == p));
+    }
 }

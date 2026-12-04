@@ -6,7 +6,7 @@
 //! - `watch.rs` — FSEvents watcher + timer that trigger rescans.
 
 mod icons;
-mod scan;
+pub(crate) mod scan;
 mod watch;
 
 pub use icons::handle_icon_request;
