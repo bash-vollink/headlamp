@@ -18,6 +18,32 @@ use std::time::SystemTime;
 
 const ICON_PX: isize = 64;
 const THUMB_PX: u32 = 512;
+const THUMB_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// No useful thumbnail, and Quick Look may mount, unpack or hang on these.
+const NO_THUMB: &[&str] = &[
+    "dmg",
+    "iso",
+    "img",
+    "sparseimage",
+    "sparsebundle",
+    "pkg",
+    "mpkg",
+    "app",
+    "zip",
+    "gz",
+    "tgz",
+    "bz2",
+    "xz",
+    "7z",
+    "rar",
+    "tar",
+    "photoslibrary",
+    "musiclibrary",
+    "o",
+    "a",
+    "dylib",
+    "rlib",
+];
 const ICON_CACHE_MAX: usize = 1500;
 const THUMB_CACHE_MAX: usize = 40;
 
@@ -125,7 +151,11 @@ fn thumb(path: &Path) -> Option<Png> {
     if let Some(p) = caches().lock().thumbs.get(&key) {
         return Some(p.clone());
     }
-    let png = if path.is_dir() && path.extension().is_none() {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let png = if (path.is_dir() && ext.is_empty()) || NO_THUMB.contains(&ext.as_str()) {
         None
     } else {
         quick_look_thumbnail(path)
@@ -153,15 +183,33 @@ fn quick_look_thumbnail(path: &Path) -> Option<Vec<u8>> {
         N.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).ok()?;
-    let status = Command::new("/usr/bin/qlmanage")
+    let child = Command::new("/usr/bin/qlmanage")
         .args(["-t", "-s", &THUMB_PX.to_string(), "-o"])
         .arg(&dir)
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
-    let png = status.ok().filter(|s| s.success()).and_then(|_| {
+        .spawn();
+    let ok = child.ok().is_some_and(|mut c| {
+        // Some generators hang (disk images, network files): give up quickly.
+        let start = std::time::Instant::now();
+        loop {
+            match c.try_wait() {
+                Ok(Some(s)) => break s.success(),
+                Ok(None) if start.elapsed() < THUMB_TIMEOUT => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                _ => {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                    log::debug!("files: thumbnail timed out");
+                    break false;
+                }
+            }
+        }
+    });
+    let png = ok.then_some(()).and_then(|_| {
         let name = path.file_name()?;
         let mut f = name.to_os_string();
         f.push(".png");

@@ -72,17 +72,24 @@ pub fn run() {
         .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .register_uri_scheme_protocol("icon", |ctx, req| {
-            if req.uri().path().starts_with("/ext/") {
-                return extensions_icon(ctx.app_handle(), req.uri().path());
-            }
-            if let Some(route) = req.uri().path().strip_prefix("/file/") {
-                return file_image(route);
-            }
-            if req.uri().path().starts_with("/clip/") {
-                return clipboard_image(ctx.app_handle(), req.uri().path());
-            }
-            providers::apps::handle_icon_request(&req)
+        // WebKit calls scheme handlers on the main thread: answer from a
+        // worker so slow work (Quick Look thumbnails, icon rendering) never
+        // freezes the panel.
+        .register_asynchronous_uri_scheme_protocol("icon", |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let path = req.uri().path().to_owned();
+                let res = if path.starts_with("/ext/") {
+                    extensions_icon(&app, &path)
+                } else if let Some(route) = path.strip_prefix("/file/") {
+                    file_image(route)
+                } else if path.starts_with("/clip/") {
+                    clipboard_image(&app, &path)
+                } else {
+                    providers::apps::handle_icon_request(&req)
+                };
+                responder.respond(res);
+            });
         })
         .invoke_handler(tauri::generate_handler![
             commands::search,
