@@ -225,6 +225,7 @@ pub struct SettingsData {
     env_override: Option<String>,
     answers: AnswersSettings,
     hyper: HyperSettings,
+    file_search: FileSearchSettings,
     /// "0.2.0 (build 57, abc1234)"
     version: String,
 }
@@ -241,6 +242,17 @@ pub struct HyperSettings {
     trusted: bool,
     keys: Vec<(&'static str, &'static str)>,
     alone_options: Vec<(&'static str, &'static str)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSearchSettings {
+    enabled: bool,
+    fallback: bool,
+    scopes: Vec<String>,
+    exclude: Vec<String>,
+    show_hidden: bool,
+    max_results: usize,
 }
 
 #[derive(Serialize)]
@@ -318,6 +330,14 @@ fn data(state: &AppState) -> SettingsData {
             distance_unit: cfg.answers.distance_unit.clone(),
             online_fallback: cfg.answers.online_fallback,
             driving: cfg.answers.driving,
+        },
+        file_search: FileSearchSettings {
+            enabled: cfg.file_search.enabled,
+            fallback: cfg.file_search.fallback,
+            scopes: cfg.file_search.scopes.clone(),
+            exclude: cfg.file_search.exclude.clone(),
+            show_hidden: cfg.file_search.show_hidden,
+            max_results: cfg.file_search.max_results,
         },
         hyper: HyperSettings {
             enabled: cfg.hyper.enabled,
@@ -496,6 +516,58 @@ pub fn settings_set_answers(
         cfg.answers.clone()
     };
     state.answers.update(answers);
+    persist(&app, &state)
+}
+
+/// File search options. Folders must exist; blank lines are dropped.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn settings_set_file_search(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+    fallback: bool,
+    scopes: Vec<String>,
+    exclude: Vec<String>,
+    show_hidden: bool,
+    max_results: usize,
+) -> Result<(), String> {
+    let clean = |v: Vec<String>| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for s in v.into_iter().map(|s| s.trim().to_owned()) {
+            if !s.is_empty() && !out.contains(&s) {
+                out.push(s);
+            }
+        }
+        out
+    };
+    let scopes = clean(scopes);
+    let exclude = clean(exclude);
+    if scopes.is_empty() {
+        return Err("Add at least one folder to search (~ is your home folder)".into());
+    }
+    let home = crate::files::backend::home();
+    for s in &scopes {
+        if !crate::files::backend::expand(s, &home).is_dir() {
+            return Err(format!("{s} isn't a folder"));
+        }
+    }
+    if !(10..=500).contains(&max_results) {
+        return Err("Results shown must be between 10 and 500".into());
+    }
+    let fs = {
+        let mut cfg = state.config.write();
+        cfg.file_search = crate::config::FileSearchConfig {
+            enabled,
+            fallback,
+            scopes,
+            exclude,
+            show_hidden,
+            max_results,
+        };
+        cfg.file_search.clone()
+    };
+    state.files.set_config(fs);
     persist(&app, &state)
 }
 

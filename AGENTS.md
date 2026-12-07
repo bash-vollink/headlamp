@@ -109,6 +109,11 @@ src-tauri/
                               capture.rs (pasteboard read/write, skip rules), store.rs (SQLite, retention, search)
   src/windows/                window management provider ("win"): mod.rs (commands, restore, explainer view),
                               geometry.rs (pure placement math, AX coordinates, tests), ax.rs (AXUIElement FFI)
+  src/files/                  file search provider ("files"): mod.rs (Search Files view, tiered gather(),
+                              fallback row), backend.rs (platform-neutral Request/Hit/Backend, scopes, exclusions),
+                              spotlight.rs (macOS MDQuery backend, async on the worker's run loop, cancellable),
+                              rank.rs (ordering), os.rs (open/reveal/Quick Look/trash/open with), preview.rs
+                              (icon://localhost/file/{icon,thumb}/…: Finder icons, qlmanage thumbnails)
   src/ai/                     AI chat provider ("ai"): mod.rs (catalog, Ask AI / Quick Answer fallbacks,
                               ChatView, ConversationsView, ProvidersView), client.rs (OpenAI-compatible HTTP +
                               SSE, error mapping, in-process mock server for tests), profiles.rs
@@ -187,6 +192,13 @@ last (`search.rs`), and providers can opt items out of frecency
 Window rules: keep placement math in `windows/geometry.rs` (pure, AX space: origin
 top-left of the primary display, y down) and test new layouts there; AppKit
 screen queries must run on the main thread (`windows::screens` handles it).
+
+File search rules: keep backends behind `files::backend::Backend` (a Linux port adds a
+backend and the `os.rs` branches, nothing else); filtering, tiers and ranking stay
+platform-neutral and tested in `rank.rs`/`backend.rs`. Spotlight can't query
+`kMDItemPath`, so exclusions are post-filters, and a scope that directly contains an
+excluded folder is split into its children so Spotlight never gathers ~/Library.
+`cargo test files::tests::live -- --ignored --nocapture` runs real searches.
 
 Clipboard rules: never log or print clipboard content (only kinds, sizes, counts);
 tests use a private `NSPasteboard::pasteboardWithUniqueName()`, never the general

@@ -68,6 +68,38 @@ pub struct Config {
     pub hyper: HyperConfig,
     /// Check GitHub Releases for updates in the background (release builds).
     pub check_for_updates: bool,
+    /// File search (Spotlight on macOS).
+    pub file_search: FileSearchConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileSearchConfig {
+    pub enabled: bool,
+    /// Show "Search Files for …" at the end of the main search results.
+    pub fallback: bool,
+    /// Folders searched (recursively). `~` expands.
+    pub scopes: Vec<String>,
+    /// Skipped paths: entries with a `/` (or starting with `~`) are path
+    /// prefixes; bare names skip any folder or file with that exact name.
+    pub exclude: Vec<String>,
+    /// Include files and folders whose name starts with a dot.
+    pub show_hidden: bool,
+    /// Results shown in the list.
+    pub max_results: usize,
+}
+
+impl Default for FileSearchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            fallback: true,
+            scopes: vec!["~".into()],
+            exclude: vec!["~/Library".into(), "node_modules".into(), ".Trash".into()],
+            show_hidden: false,
+            max_results: 100,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +231,7 @@ impl Default for Config {
             answers: AnswersConfig::default(),
             hyper: HyperConfig::default(),
             check_for_updates: true,
+            file_search: FileSearchConfig::default(),
         }
     }
 }

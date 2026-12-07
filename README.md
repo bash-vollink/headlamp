@@ -6,8 +6,8 @@ Rust core and a React + TypeScript UI. Press **Option+Space**, type, hit Enter.
 Status: application search, plus an **extension system**: extensions in any
 language, speaking JSON-RPC over stdio, with list/detail/form views and their own icons, installable
 from git repositories. [bash-vollink/headlamp-extensions](https://github.com/bash-vollink/headlamp-extensions) has Bear, Antinote and
-Bitwarden (vault search and a live authenticator) extensions. Clipboard history, window management and AI chat come
-later as *providers*; see [AGENTS.md](AGENTS.md).
+Bitwarden (vault search and a live authenticator) extensions. Clipboard history, window management, file search and AI chat are
+built-in *providers*; see [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
@@ -282,6 +282,34 @@ Passwords by default). Settings in `config.json` (restart after editing):
 
 Set `"hotkey": ""` to turn the hotkey off (Cmd+Shift+V is also "Paste and Match Style"
 in many apps). Leave out any key to keep its default.
+
+## File search
+
+The **Search Files** command finds files and folders by name with Spotlight (so it
+is as fresh as the Spotlight index, with nothing extra to index). With an empty
+search box it lists files you opened recently. Typing in the main search also offers
+**Search Files for “…”** at the end of the results. Results are ranked by how well
+the name matches (exact name, then name start, then word starts, then anywhere),
+how recently you opened the file, and how deep or build-generated its folder is
+(`target/`, `build/`, `dist/`… sink). The selected file shows a Quick Look thumbnail
+and its kind, size, location and dates.
+
+| Key | Action |
+| --- | --- |
+| Enter | Open (folders open in Finder) |
+| ⌘Enter | Show in Finder |
+| ⌘O | Open With… (default app first) |
+| ⌘Y | Quick Look |
+| ⌘⇧C | Copy path |
+| ⌘⇧F | Copy the file itself (paste into Finder, Mail, chats…) |
+| ⌘⇧N | Copy name |
+| ⌃⌫ | Move to Trash |
+| ⌘K | All actions |
+
+Settings → File Search sets the folders searched (your home folder by default),
+what to skip (`~/Library`, `node_modules` and `.Trash` by default; a path skips
+everything inside it, a bare name skips anything with exactly that name), hidden
+files, the fallback row and a global hotkey. Stored as `file_search` in `config.json`.
 
 ## Window management
 

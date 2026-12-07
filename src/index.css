@@ -941,6 +941,19 @@ html.settings-html #root {
   outline: none;
 }
 
+.pref-input textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  outline: none;
+  resize: vertical;
+}
+
 .pref-input input[type='checkbox'] {
   align-self: flex-start;
   margin-top: 7px;

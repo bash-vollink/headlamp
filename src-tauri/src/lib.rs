@@ -7,6 +7,7 @@ mod clipboard;
 mod commands;
 mod config;
 pub mod extensions;
+pub(crate) mod files;
 mod frecency;
 mod hotkey;
 mod hyper;
@@ -50,6 +51,8 @@ pub struct AppState {
     pub windows: Arc<windows::WindowsProvider>,
     /// Inline answers (settings update its options live).
     pub answers: Arc<answers::AnswersProvider>,
+    /// File search (settings update its options live).
+    pub files: Arc<files::FilesProvider>,
 }
 
 /// `headlamp --version`
@@ -73,6 +76,9 @@ pub fn run() {
             if req.uri().path().starts_with("/ext/") {
                 return extensions_icon(ctx.app_handle(), req.uri().path());
             }
+            if let Some(route) = req.uri().path().strip_prefix("/file/") {
+                return file_image(route);
+            }
             if req.uri().path().starts_with("/clip/") {
                 return clipboard_image(ctx.app_handle(), req.uri().path());
             }
@@ -93,6 +99,7 @@ pub fn run() {
             settings::hotkeys_suspend,
             settings::settings_set_answers,
             settings::settings_set_hyper,
+            settings::settings_set_file_search,
             settings::settings_request_accessibility,
             settings::settings_check_updates,
             settings::settings_extensions,
@@ -141,6 +148,7 @@ pub fn run() {
                 &app.path().app_data_dir()?,
             );
             let answers = answers::AnswersProvider::new(config.answers.clone());
+            let files = files::FilesProvider::new(config.file_search.clone(), ext_host.clone());
             if config.hyper.enabled {
                 let hyper = config.hyper.clone();
                 std::thread::spawn(move || {
@@ -159,6 +167,7 @@ pub fn run() {
                 wins.clone(),
                 ai,
                 answers.clone(),
+                files.clone(),
                 settings::SettingsProvider::new(),
             ]);
             for p in registry.iter() {
@@ -177,6 +186,7 @@ pub fn run() {
                 clipboard: clip,
                 windows: wins,
                 answers,
+                files,
             });
 
             panel::init(&handle)?;
@@ -239,6 +249,23 @@ fn clipboard_image(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/png")
             .header(header::CACHE_CONTROL, "no-store")
+            .body(bytes)
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .unwrap(),
+    }
+}
+
+/// `icon://localhost/file/<icon|thumb>/<path>`: file search icons and previews.
+fn file_image(route: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{Response, StatusCode, header};
+    match files::preview::handle(route) {
+        Some(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "image/png")
+            .header(header::CACHE_CONTROL, "max-age=300")
             .body(bytes)
             .unwrap(),
         None => Response::builder()

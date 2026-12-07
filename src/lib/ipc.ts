@@ -158,6 +158,7 @@ export interface SettingsData {
   envOverride: string | null
   answers: AnswersSettings
   hyper: HyperSettings
+  fileSearch: FileSearchSettings
   /** "0.2.0 (build 57, abc1234)" */
   version: string
 }
@@ -174,6 +175,17 @@ export interface HyperSettings {
   keys: [string, string][]
   aloneOptions: [string, string][]
 }
+export interface FileSearchSettings {
+  enabled: boolean
+  /** "Search Files for …" at the end of the main search. */
+  fallback: boolean
+  /** Folders searched recursively; `~` expands. */
+  scopes: string[]
+  /** Path prefixes (with a `/` or starting with `~`) or exact folder/file names. */
+  exclude: string[]
+  showHidden: boolean
+  maxResults: number
+}
 export interface AnswersSettings {
   distanceUnit: 'mi' | 'km'
   onlineFallback: boolean
@@ -189,6 +201,7 @@ export const settingsSetKeymap = (id: string, shortcut: Shortcut | null) =>
 export const settingsSetActionShortcut = (key: string, shortcut: Shortcut | null, reset: boolean) =>
   invoke<void>('settings_set_action_shortcut', { key, shortcut, reset })
 export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings_set_answers', { ...a })
+export const settingsSetFileSearch = (f: FileSearchSettings) => invoke<void>('settings_set_file_search', { ...f })
 export const settingsSetHyper = (h: Pick<HyperSettings, 'enabled' | 'key' | 'includeShift' | 'alone'>) =>
   invoke<void>('settings_set_hyper', { enabled: h.enabled, key: h.key, includeShift: h.includeShift, alone: h.alone })
 export const settingsCheckUpdates = () => invoke<void>('settings_check_updates')

@@ -1,6 +1,6 @@
 // The Settings window (a normal macOS window, label "settings", opened by
-// settings::open): sidebar with Global Hotkeys, Keyboard Shortcuts, Answers and
-// one page per extension (preferences + command hotkeys). Changes save to
+// settings::open): sidebar with Global Hotkeys, Keyboard Shortcuts, Answers,
+// File Search and one page per extension (preferences + command hotkeys). Changes save to
 // config.json / extension-preferences.json / Keychain immediately and apply
 // live; Rust validates everything (see src-tauri/src/settings.rs).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import { key } from '../lib/keymap'
 
 type ListTab = 'hotkeys' | 'shortcuts' | 'hyper' | 'answers'
 /** A list page, `ext:<extension id>`, or one of the extension tools. */
-type Page = ListTab | `ext:${string}` | 'ext-install' | 'ext-create'
+type Page = ListTab | 'files' | `ext:${string}` | 'ext-install' | 'ext-create'
 const LIST_PAGES: [ListTab, string, string][] = [
   ['hotkeys', 'Global Hotkeys', '⌨️'],
   ['shortcuts', 'Keyboard Shortcuts', '⌘'],
@@ -444,7 +444,7 @@ export function SettingsWindow() {
 
   // ⌘W closes the window (there's no menu bar to do it); ⌃Tab cycles pages.
   useEffect(() => {
-    const pages: Page[] = [...LIST_PAGES.map(([t]) => t), ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
+    const pages: Page[] = [...LIST_PAGES.map(([t]) => t), 'files', ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.code === 'KeyW') {
         e.preventDefault()
@@ -470,6 +470,10 @@ export function SettingsWindow() {
             {label}
           </button>
         ))}
+        <button className={`side-item${page === 'files' ? ' on' : ''}`} onClick={() => setPage('files')}>
+          <span className="side-icon">🔎</span>
+          File Search
+        </button>
         <div className="side-section">Extensions</div>
         {(exts?.extensions ?? []).map((e) => (
           <button key={e.id} className={`side-item${page === `ext:${e.id}` ? ' on' : ''}`} onClick={() => setPage(`ext:${e.id}`)}>
@@ -505,7 +509,9 @@ export function SettingsWindow() {
       <main className="settings-main">
         {/* The overlay title bar has no native drag area: this strip is it. */}
         <div className="main-drag" data-tauri-drag-region />
-        {page === 'ext-install' ? (
+        {page === 'files' ? (
+          <FileSearchPage />
+        ) : page === 'ext-install' ? (
           <InstallPage
             onInstalled={(id) => {
               reloadExts()
@@ -537,6 +543,132 @@ export function SettingsWindow() {
           <ListPage key={page} tab={page as ListTab} />
         )}
       </main>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- file search page
+
+function FileSearchPage() {
+  const [saved, setSaved] = useState<ipc.FileSearchSettings | null>(null)
+  const [enabled, setEnabled] = useState(true)
+  const [fallback, setFallback] = useState(true)
+  const [showHidden, setShowHidden] = useState(false)
+  const [scopes, setScopes] = useState('')
+  const [exclude, setExclude] = useState('')
+  const [maxResults, setMaxResults] = useState('100')
+  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
+  const load = useCallback(() => {
+    void ipc.settingsGet().then((d) => {
+      const f = d.fileSearch
+      setSaved(f)
+      setEnabled(f.enabled)
+      setFallback(f.fallback)
+      setShowHidden(f.showHidden)
+      setScopes(f.scopes.join('\n'))
+      setExclude(f.exclude.join('\n'))
+      setMaxResults(String(f.maxResults))
+    })
+  }, [])
+  useEffect(load, [load])
+  const lines = (s: string) =>
+    s
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+  const current: ipc.FileSearchSettings = {
+    enabled,
+    fallback,
+    showHidden,
+    scopes: lines(scopes),
+    exclude: lines(exclude),
+    maxResults: Number(maxResults),
+  }
+  const dirty = !!saved && JSON.stringify(current) !== JSON.stringify(saved)
+
+  const save = async () => {
+    try {
+      await ipc.settingsSetFileSearch(current)
+      setMessage({ error: false, text: 'Saved. Applies from the next search.' })
+      load()
+    } catch (e) {
+      setMessage({ error: true, text: String(e) })
+    }
+  }
+
+  return (
+    <div className="settings-page scroll">
+      <h1 className="page-title">File Search</h1>
+      <div className="settings-note">
+        Search Files finds files and folders by name with Spotlight, so it's as fresh as the Spotlight index. Folders excluded in System
+        Settings → Spotlight are never found.
+      </div>
+      <section className="card">
+        <h2>Options</h2>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save()
+          }}
+        >
+          <label className="pref">
+            <span className="pref-title">Enabled</span>
+            <span className="pref-input">
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Fallback in main search</span>
+            <span className="pref-input">
+              <input type="checkbox" checked={fallback} onChange={(e) => setFallback(e.target.checked)} />
+              <span className="field-info">Show “Search Files for …” at the end of the results.</span>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Folders to search</span>
+            <span className="pref-input">
+              <textarea value={scopes} spellCheck={false} onChange={(e) => setScopes(e.target.value)} />
+              <span className="field-info">One per line, searched with every subfolder. ~ is your home folder; add / for the whole disk.</span>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Skip</span>
+            <span className="pref-input">
+              <textarea value={exclude} spellCheck={false} onChange={(e) => setExclude(e.target.value)} />
+              <span className="field-info">
+                One per line. A path (~/Library) skips everything inside it; a bare name (node_modules) skips any folder or file with
+                exactly that name.
+              </span>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Show hidden files</span>
+            <span className="pref-input">
+              <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
+              <span className="field-info">Names starting with a dot, like .zshrc or .config.</span>
+            </span>
+          </label>
+          <label className="pref">
+            <span className="pref-title">Results shown</span>
+            <span className="pref-input">
+              <input type="text" inputMode="numeric" value={maxResults} onChange={(e) => setMaxResults(e.target.value)} />
+            </span>
+          </label>
+          <div className="form-row-actions">
+            {message && <span className={message.error ? 'form-error' : 'muted'}>{message.text}</span>}
+            <button type="submit" className="btn primary" disabled={!dirty}>
+              Save
+            </button>
+          </div>
+        </form>
+      </section>
+      <section className="card">
+        <h2>Commands</h2>
+        <div className="cmd-row">
+          <span>Search Files</span>
+          <HotkeyButton target="files:search" />
+        </div>
+      </section>
     </div>
   )
 }

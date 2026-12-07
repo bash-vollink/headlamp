@@ -5,7 +5,7 @@
 //!   and on disk, served to the webview through the `icon://` URI scheme.
 //! - `watch.rs` — FSEvents watcher + timer that trigger rescans.
 
-mod icons;
+pub mod icons;
 pub(crate) mod scan;
 mod watch;
 

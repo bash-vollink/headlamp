@@ -136,7 +136,7 @@ fn version_key(bundle: &Path) -> u64 {
 }
 
 /// Draw the Finder icon for `path` into a `px`×`px` bitmap and encode it as PNG.
-fn render_png(path: &Path, px: isize) -> Option<Vec<u8>> {
+pub(crate) fn render_png(path: &Path, px: isize) -> Option<Vec<u8>> {
     // Resolve symlinks (e.g. /Applications/Safari.app) so Finder's alias badge isn't drawn.
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let path_str = real.to_str()?;
