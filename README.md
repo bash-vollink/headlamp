@@ -167,12 +167,16 @@ Settings (below); other fields need a restart after editing.
 ## Settings: hotkeys and keyboard shortcuts
 
 Open **Headlamp Settings** from the search, with **⌘,** in the panel, or from the menu
-bar icon. It's a normal window with a sidebar: Global Hotkeys, Keyboard Shortcuts,
+bar icon. It's a normal window with a sidebar: General, Global Hotkeys, Keyboard Shortcuts,
 Hyper Key, Answers, and a page per extension (its preferences, a hotkey for each of its commands,
 its permissions). Changes are saved to `config.json` (extension preferences to
 `extension-preferences.json`, secrets to the Keychain) and apply immediately. ⌘W closes
 it, ⌃Tab moves between pages.
 
+- **General**: *Start at login* opens Headlamp when you log in. macOS keeps this setting
+  (it's also in System Settings → General → Login Items), so it isn't in `config.json`.
+  Only a copy in an Applications folder can use it. From a terminal:
+  `/Applications/Headlamp.app/Contents/MacOS/headlamp login-item [status|on|off]`.
 - **Global Hotkeys**: the launcher hotkey and a hotkey for *any* command or app in the
   search (extension commands, Clipboard History, window commands, AI chat, Settings…).
   Select a row, press Enter (or click it), then type the shortcut (Esc cancels, ⌫

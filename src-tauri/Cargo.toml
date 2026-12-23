@@ -1,6 +1,6 @@
 [package]
 name = "headlamp"
-version = "0.6.1"
+version = "0.7.0"
 license = "MIT"
 description = "A fast, extensible macOS launcher"
 edition = "2024"
@@ -40,6 +40,7 @@ flate2 = "1"
 ureq = { version = "3.5.2", features = ["json"] }
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-dialog = "2.8.4"
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
 [profile.release]
 codegen-units = 1

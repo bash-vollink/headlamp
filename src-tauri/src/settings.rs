@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::config::{CLIPBOARD, Config, LAUNCHER};
+use crate::platform::login_item::{self, State as LoginItem};
 use crate::providers::{Item, Outcome, Provider, ProviderResult, global_id};
 use crate::search::FALLBACK;
 use crate::{AppState, hotkey, panel, tray};
@@ -31,6 +32,7 @@ impl SettingsProvider {
                         "shortcut".into(),
                         "keyboard".into(),
                         "config".into(),
+                        "start at login".into(),
                     ],
                     icon: Some("text:⚙️".into()),
                     kind: "Command",
@@ -106,7 +108,7 @@ pub fn open(app: &AppHandle) {
     open_page(app, None);
 }
 
-/// Open the Settings window at a page ("hotkeys", "shortcuts", "answers",
+/// Open the Settings window at a page ("general", "hotkeys", "shortcuts", "answers",
 /// "ext:<extension id>"). Any thread.
 pub fn open_page(app: &AppHandle, page: Option<String>) {
     panel::hide(app);
@@ -602,6 +604,28 @@ pub async fn settings_set_hyper(
     tauri::async_runtime::spawn_blocking(move || crate::hyper::apply(&hyper))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// "Start at login" as macOS reports it.
+#[tauri::command]
+pub async fn settings_login_item() -> Result<LoginItem, String> {
+    tauri::async_runtime::spawn_blocking(login_item::state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Turn "Start at login" on or off; returns the resulting state.
+#[tauri::command]
+pub async fn settings_set_login_item(enabled: bool) -> Result<LoginItem, String> {
+    tauri::async_runtime::spawn_blocking(move || login_item::set(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Open System Settings → General → Login Items.
+#[tauri::command]
+pub fn settings_open_login_items() {
+    login_item::open_system_settings();
 }
 
 /// "Check for Updates" from the Settings window.

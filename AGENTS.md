@@ -91,7 +91,7 @@ src-tauri/
   src/bench.rs                HEADLAMP_BENCH self-benchmark
   src/providers/mod.rs        Provider trait, Item, Outcome, Registry, global ids
   src/providers/apps/         first provider: scan.rs, icons.rs (icon:// scheme), watch.rs
-  src/main.rs                 `headlamp ext …` goes to the harness CLI; anything else starts the GUI
+  src/main.rs                 `headlamp ext …` goes to the harness CLI, `headlamp login-item …` to start at login; anything else starts the GUI
   src/extensions/             extension system (see docs/extensions/)
     schema.rs                 embeds extensions/schema/protocol.schema.json; validate(def, value)
     rpc.rs                    JSON-RPC 2.0 parsing/building, error codes
@@ -118,7 +118,7 @@ src-tauri/
                               ChatView, ConversationsView, ProvidersView), client.rs (OpenAI-compatible HTTP +
                               SSE, error mapping, in-process mock server for tests), profiles.rs
                               (ai-providers.json; keys in Keychain service dev.headlamp.launcher.ai), store.rs
-  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
+  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), login_item.rs (start at login via SMAppService; macOS holds the state, not config.json), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
   sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py

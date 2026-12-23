@@ -1,5 +1,5 @@
 // The Settings window (a normal macOS window, label "settings", opened by
-// settings::open): sidebar with Global Hotkeys, Keyboard Shortcuts, Answers,
+// settings::open): sidebar with General, Global Hotkeys, Keyboard Shortcuts, Answers,
 // File Search and one page per extension (preferences + command hotkeys). Changes save to
 // config.json / extension-preferences.json / Keychain immediately and apply
 // live; Rust validates everything (see src-tauri/src/settings.rs).
@@ -13,7 +13,7 @@ import { key } from '../lib/keymap'
 
 type ListTab = 'hotkeys' | 'shortcuts' | 'hyper' | 'answers'
 /** A list page, `ext:<extension id>`, or one of the extension tools. */
-type Page = ListTab | 'files' | `ext:${string}` | 'ext-install' | 'ext-create'
+type Page = 'general' | ListTab | 'files' | `ext:${string}` | 'ext-install' | 'ext-create'
 const LIST_PAGES: [ListTab, string, string][] = [
   ['hotkeys', 'Global Hotkeys', '⌨️'],
   ['shortcuts', 'Keyboard Shortcuts', '⌘'],
@@ -444,7 +444,7 @@ export function SettingsWindow() {
 
   // ⌘W closes the window (there's no menu bar to do it); ⌃Tab cycles pages.
   useEffect(() => {
-    const pages: Page[] = [...LIST_PAGES.map(([t]) => t), 'files', ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
+    const pages: Page[] = ['general', ...LIST_PAGES.map(([t]) => t), 'files', ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.code === 'KeyW') {
         e.preventDefault()
@@ -464,6 +464,10 @@ export function SettingsWindow() {
     <div className="settings-window">
       <nav className="sidebar">
         <div className="sidebar-drag" data-tauri-drag-region />
+        <button className={`side-item${page === 'general' ? ' on' : ''}`} onClick={() => setPage('general')}>
+          <span className="side-icon">⚙️</span>
+          General
+        </button>
         {LIST_PAGES.map(([t, label, icon]) => (
           <button key={t} className={`side-item${page === t ? ' on' : ''}`} onClick={() => setPage(t)}>
             <span className="side-icon">{icon}</span>
@@ -509,7 +513,9 @@ export function SettingsWindow() {
       <main className="settings-main">
         {/* The overlay title bar has no native drag area: this strip is it. */}
         <div className="main-drag" data-tauri-drag-region />
-        {page === 'files' ? (
+        {page === 'general' ? (
+          <GeneralPage />
+        ) : page === 'files' ? (
           <FileSearchPage />
         ) : page === 'ext-install' ? (
           <InstallPage
@@ -543,6 +549,66 @@ export function SettingsWindow() {
           <ListPage key={page} tab={page as ListTab} />
         )}
       </main>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- general page
+
+function GeneralPage() {
+  const [login, setLogin] = useState<ipc.LoginItem | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // macOS owns this setting: re-read it when coming back from System Settings.
+  useEffect(() => {
+    const load = () => void ipc.settingsLoginItem().then(setLogin, (e) => setError(String(e)))
+    load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [])
+
+  const change = async (on: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setLogin(await ipc.settingsSetLoginItem(on))
+    } catch (e) {
+      setError(String(e))
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="settings-page scroll">
+      <h1 className="page-title">General</h1>
+      <section className="card">
+        <h2>Startup</h2>
+        <label className="pref">
+          <span className="pref-title">Start at login</span>
+          <span className="pref-input">
+            <input
+              type="checkbox"
+              checked={login === 'on'}
+              disabled={busy || login === null || login === 'unavailable'}
+              onChange={(e) => void change(e.target.checked)}
+            />
+            <span className="field-info">
+              {login === 'unavailable'
+                ? 'Only a copy of Headlamp in the Applications folder can start at login.'
+                : 'Open Headlamp when you log in to this Mac.'}
+            </span>
+          </span>
+        </label>
+        {login === 'needs-approval' && (
+          <div className="settings-note error">
+            Headlamp is switched off in System Settings → General → Login Items. Turn it on there.{' '}
+            <button className="btn small" onClick={() => void ipc.settingsOpenLoginItems()}>
+              Open Login Items
+            </button>
+          </div>
+        )}
+        {error && <div className="settings-note error">{error}</div>}
+      </section>
     </div>
   )
 }

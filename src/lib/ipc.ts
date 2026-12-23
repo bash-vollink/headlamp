@@ -204,6 +204,11 @@ export const settingsSetAnswers = (a: AnswersSettings) => invoke<void>('settings
 export const settingsSetFileSearch = (f: FileSearchSettings) => invoke<void>('settings_set_file_search', { ...f })
 export const settingsSetHyper = (h: Pick<HyperSettings, 'enabled' | 'key' | 'includeShift' | 'alone'>) =>
   invoke<void>('settings_set_hyper', { enabled: h.enabled, key: h.key, includeShift: h.includeShift, alone: h.alone })
+/** "Start at login" as macOS reports it (src-tauri/src/platform/login_item.rs). */
+export type LoginItem = 'on' | 'off' | 'needs-approval' | 'unavailable'
+export const settingsLoginItem = () => invoke<LoginItem>('settings_login_item')
+export const settingsSetLoginItem = (enabled: boolean) => invoke<LoginItem>('settings_set_login_item', { enabled })
+export const settingsOpenLoginItems = () => invoke<void>('settings_open_login_items')
 export const settingsCheckUpdates = () => invoke<void>('settings_check_updates')
 export const settingsRequestAccessibility = () => invoke<void>('settings_request_accessibility')
 export interface SettingsPref {

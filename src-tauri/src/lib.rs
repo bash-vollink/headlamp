@@ -61,6 +61,11 @@ pub fn print_version() {
     let _ = writeln!(std::io::stdout(), "Headlamp {}", version::long());
 }
 
+/// `headlamp login-item [status|on|off]`
+pub fn login_item_cli(args: &[String]) -> i32 {
+    platform::login_item::cli(args)
+}
+
 pub fn run() {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,headlamp_lib=info"),
@@ -106,6 +111,9 @@ pub fn run() {
             settings::hotkeys_suspend,
             settings::settings_set_answers,
             settings::settings_set_hyper,
+            settings::settings_login_item,
+            settings::settings_set_login_item,
+            settings::settings_open_login_items,
             settings::settings_set_file_search,
             settings::settings_request_accessibility,
             settings::settings_check_updates,

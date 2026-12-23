@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod keychain;
+pub mod login_item;
 pub mod paste;
 pub mod shellenv;
 pub mod signals;
