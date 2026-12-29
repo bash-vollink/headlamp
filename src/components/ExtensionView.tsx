@@ -4,7 +4,7 @@
 // changes because the parent keys this component by `${sessionId}:${nav}`.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as ipc from '../lib/ipc'
-import type { Action, ChatView, DetailView, ExtSession, FormView, ListItem, ListView, ToastEvent } from '../lib/ipc'
+import type { Action, ChatView, DetailView, ExtSession, FormView, ListItem, ListView, OutputView, ToastEvent } from '../lib/ipc'
 import { fuzzyFilter } from '../lib/fuzzy'
 import { extIcon } from '../lib/icons'
 import { formatShortcut, matchesShortcut } from '../lib/keys'
@@ -14,6 +14,7 @@ import { renderMarkdown } from '../lib/markdown'
 import { ActionsMenu, type MenuAction } from './ActionsMenu'
 import { Footer } from './Footer'
 import { Icon } from './Icon'
+import { Spans } from './Spans'
 
 type FormValues = Record<string, string | boolean>
 
@@ -106,6 +107,8 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
     body = <ListBody key="list" session={session} view={view} onRun={run} setActions={setCtxActions} />
   } else if (view.type === 'chat') {
     body = <ChatBody view={view} setActions={setCtxActions} onRun={run} valuesRef={formValuesRef} />
+  } else if (view.type === 'output') {
+    body = <OutputBody view={view} setActions={setCtxActions} onRun={run} />
   } else if (view.type === 'detail') {
     body = <DetailBody view={view} setActions={setCtxActions} onRun={run} />
   } else {
@@ -121,7 +124,9 @@ export function ExtensionView(props: { session: ExtSession; toast: ToastEvent | 
             ←
           </button>
           <span className="view-title">{view?.title ?? session.commandTitle}</span>
-          {view?.type === 'chat' && view.subtitle && <span className="view-subtitle">{view.subtitle}</span>}
+          {(view?.type === 'chat' || view?.type === 'output') && view.subtitle && (
+            <span className={`view-subtitle${view.type === 'output' && view.failed ? ' failed' : ''}`}>{view.subtitle}</span>
+          )}
         </div>
       )}
       <div className={`progress${loading ? ' on' : ''}`} />
@@ -328,6 +333,48 @@ function DetailBody(props: { view: DetailView; setActions: (a: MenuAction[]) => 
           ))}
         </dl>
       )}
+    </div>
+  )
+}
+
+/** Output of a fullOutput script, terminal style, following the end while it runs. */
+function OutputBody(props: { view: OutputView; setActions: (a: MenuAction[]) => void; onRun: (a: MenuAction) => void }) {
+  const { view, setActions, onRun } = props
+  const ref = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  useEffect(() => setActions(view.actions.map((action) => ({ action }))), [view.actions, setActions])
+  useEffect(() => {
+    ref.current?.focus()
+  }, [])
+  // Follow new output unless the user scrolled up; a finished script opens at the top.
+  useEffect(() => {
+    const el = ref.current
+    if (el && stick.current && view.isLoading) el.scrollTop = el.scrollHeight
+  }, [view.output, view.isLoading])
+  return (
+    <div
+      className="detail output"
+      tabIndex={0}
+      ref={ref}
+      onScroll={(e) => {
+        const el = e.currentTarget
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.metaKey && view.actions[0]) {
+          e.preventDefault()
+          onRun({ action: view.actions[0] })
+        }
+      }}
+    >
+      {view.truncated && <p className="muted">Only the end is shown. Copy Output copies more.</p>}
+      {view.output.length > 0 && (
+        <pre>
+          <Spans spans={view.output} />
+        </pre>
+      )}
+      {view.error && <p className="form-error">{view.error}</p>}
+      {!view.isLoading && !view.error && view.output.length === 0 && <p className="muted">The script didn't print anything.</p>}
     </div>
   )
 }

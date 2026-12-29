@@ -5,5 +5,8 @@
   <!-- Agent app: no Dock icon or app menu, even before ActivationPolicy is set. -->
   <key>LSUIElement</key>
   <true/>
+  <!-- Asked the first time a script controls another app (AppleScript, osascript). -->
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Script Commands you run can control other apps.</string>
 </dict>
 </plist>

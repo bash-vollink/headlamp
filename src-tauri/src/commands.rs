@@ -30,6 +30,9 @@ pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchR
         let cfg = state.config.read();
         for r in &mut results {
             r.hotkey = cfg.global_hotkey(&r.id).map(str::to_owned);
+            if let Some(("script", item)) = split_global_id(&r.id) {
+                r.extra = state.scripts.row_extra(item);
+            }
         }
     }
     let core_us = t.elapsed().as_micros() as u64;
@@ -44,13 +47,17 @@ pub async fn activate(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    arguments: Option<Vec<String>>,
 ) -> Result<Outcome, String> {
     let (pid, item) = split_global_id(&id).ok_or("malformed id")?;
     let provider = state
         .registry
         .get(pid)
         .ok_or_else(|| format!("unknown provider {pid}"))?;
-    let outcome = provider.activate(&app, item)?;
+    let outcome = match arguments {
+        Some(a) => provider.activate_with(&app, item, a)?,
+        None => provider.activate(&app, item)?,
+    };
     if matches!(outcome, Outcome::Hide) {
         panel::hide(&app);
     }

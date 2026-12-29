@@ -6,6 +6,9 @@ stdin/stdout**. Headlamp starts it on first use, keeps it running while it's use
 and stops it after it's been idle. A crash, hang or bad message shows an error in
 the panel; it can't take the launcher down.
 
+If one script that prints its result is enough, write a [Script Command](../script-commands.md)
+instead: a single file with a comment header.
+
 Start here, in this order:
 
 | Doc | Read it when |

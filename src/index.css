@@ -48,6 +48,49 @@ body,
   caret-color: var(--accent);
 }
 
+.search-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-bar .search {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+}
+
+/* Script arguments, next to the search field. */
+.args {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  max-width: 65%;
+  padding-right: 14px;
+}
+
+.arg {
+  width: 130px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.arg:focus {
+  border-color: rgba(255, 211, 107, 0.6);
+}
+
+select.arg.unset {
+  color: var(--muted);
+}
+
 .search::placeholder {
   color: var(--muted);
 }
@@ -103,6 +146,10 @@ body,
   white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
+}
+
+.inline-output {
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .kind {
@@ -558,6 +605,18 @@ kbd + kbd {
   font-size: 12px;
 }
 
+/* ---------- script output ---------- */
+.output pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.view-subtitle.failed {
+  color: #ff8f8f;
+}
+
 /* ---------- AI chat ---------- */
 .view-subtitle {
   margin-left: auto;
@@ -982,6 +1041,10 @@ html.settings-html #root {
   font-size: 13px;
 }
 
+.form-row-actions .btn {
+  flex: none;
+}
+
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -1174,4 +1237,26 @@ html.settings-html #root {
   padding-left: 20px;
   line-height: 1.6;
   font-size: 13px;
+}
+
+/* ---------- script commands ---------- */
+
+.script-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.script-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cmd-row > .source-actions {
+  align-items: center;
+  margin-left: 12px;
 }

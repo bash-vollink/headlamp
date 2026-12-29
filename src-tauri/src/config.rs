@@ -70,6 +70,16 @@ pub struct Config {
     pub check_for_updates: bool,
     /// File search (Spotlight on macOS).
     pub file_search: FileSearchConfig,
+    /// Script Commands (docs/script-commands.md).
+    pub scripts: ScriptsConfig,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScriptsConfig {
+    /// Folders searched (with subfolders) for scripts with a Raycast-style
+    /// header. `~` expands.
+    pub folders: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -232,6 +242,7 @@ impl Default for Config {
             hyper: HyperConfig::default(),
             check_for_updates: true,
             file_search: FileSearchConfig::default(),
+            scripts: ScriptsConfig::default(),
         }
     }
 }
@@ -344,6 +355,14 @@ impl Config {
 
     pub fn expanded_dev_paths(&self) -> Vec<PathBuf> {
         self.extension_dev_paths
+            .iter()
+            .map(|d| expand_tilde(d))
+            .collect()
+    }
+
+    pub fn expanded_script_folders(&self) -> Vec<PathBuf> {
+        self.scripts
+            .folders
             .iter()
             .map(|d| expand_tilde(d))
             .collect()

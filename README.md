@@ -381,6 +381,26 @@ the default provider is the one marked "default" in Manage AI Providers (⌘D).
 To try it without a real key: `python3 scripts/mock-openai.py` and add a provider
 with base URL `http://127.0.0.1:8787/v1`.
 
+## Script Commands
+
+Any script becomes a command with a few comments at the top, in the same format as
+[Raycast's Script Commands](https://github.com/raycast/script-commands): title, icon,
+package name, up to three arguments, and how to show the output. Raycast scripts work
+as they are.
+
+```bash
+#!/bin/bash
+# @raycast.schemaVersion 1
+# @raycast.title My IP Address
+# @raycast.mode compact
+# @raycast.icon 📡
+curl -fsS https://api.ipify.org
+```
+
+Add a folder in **Settings → Script Commands** (try `examples/scripts` in this repository),
+or run **Create Script Command**. Everything else is in
+[docs/script-commands.md](docs/script-commands.md).
+
 ## Extensions
 
 Extensions live in `~/Library/Application Support/dev.headlamp.launcher/extensions/<id>/`,

@@ -15,6 +15,7 @@ mod metrics;
 mod panel;
 mod platform;
 mod providers;
+pub mod scripts;
 mod search;
 mod settings;
 mod tray;
@@ -53,6 +54,8 @@ pub struct AppState {
     pub answers: Arc<answers::AnswersProvider>,
     /// File search (settings update its options live).
     pub files: Arc<files::FilesProvider>,
+    /// Script Commands (settings change the folders live).
+    pub scripts: Arc<scripts::ScriptsProvider>,
 }
 
 /// `headlamp --version`
@@ -88,6 +91,8 @@ pub fn run() {
                     extensions_icon(&app, &path)
                 } else if let Some(route) = path.strip_prefix("/file/") {
                     file_image(route)
+                } else if let Some(script) = path.strip_prefix("/script/") {
+                    script_icon(&app, script)
                 } else if path.starts_with("/clip/") {
                     clipboard_image(&app, &path)
                 } else {
@@ -127,6 +132,11 @@ pub fn run() {
             settings::settings_ext_default_parent,
             settings::settings_ext_create,
             settings::settings_reveal,
+            settings::settings_scripts,
+            settings::settings_set_script_folders,
+            settings::settings_pick_folder,
+            settings::settings_create_script,
+            settings::settings_open_script,
             extensions::gui::ext_query,
             extensions::gui::ext_action,
             extensions::gui::ext_pop,
@@ -164,6 +174,12 @@ pub fn run() {
             );
             let answers = answers::AnswersProvider::new(config.answers.clone());
             let files = files::FilesProvider::new(config.file_search.clone(), ext_host.clone());
+            let scripts = scripts::ScriptsProvider::new(
+                &handle,
+                ext_host.clone(),
+                config.expanded_script_folders(),
+                app.path().app_cache_dir()?.join("script-icons"),
+            );
             if config.hyper.enabled {
                 let hyper = config.hyper.clone();
                 std::thread::spawn(move || {
@@ -178,6 +194,7 @@ pub fn run() {
             let registry = Registry::new(vec![
                 apps.clone(),
                 ext_provider,
+                scripts.clone(),
                 clip.clone(),
                 wins.clone(),
                 ai,
@@ -202,6 +219,7 @@ pub fn run() {
                 windows: wins,
                 answers,
                 files,
+                scripts,
             });
 
             panel::init(&handle)?;
@@ -221,6 +239,7 @@ pub fn run() {
                 && let Some(state) = app.try_state::<AppState>()
             {
                 state.extensions.runtime().stop_all();
+                scripts::run::stop_all();
                 hyper::shutdown();
             }
         });
@@ -241,6 +260,29 @@ fn extensions_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, mime)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(bytes)
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new())
+            .unwrap(),
+    }
+}
+
+/// `icon://localhost/script/<percent-encoded script path>`: a loaded script's icon.
+fn script_icon(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{Response, StatusCode, header};
+    let path = percent_encoding::percent_decode_str(path)
+        .decode_utf8_lossy()
+        .into_owned();
+    let found = app.try_state::<AppState>().and_then(|s| {
+        let script = s.scripts.find(std::path::Path::new(&path))?;
+        s.scripts.icons.bytes(&script)
+    });
+    match found {
+        Some((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
             .body(bytes)
             .unwrap(),
         None => Response::builder()

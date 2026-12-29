@@ -22,6 +22,9 @@ pub struct ResultRow {
     pub score: u32,
     /// Global hotkey bound to this item (filled in by `commands::search`).
     pub hotkey: Option<String>,
+    /// Script Commands: inputs and inline output (filled in by `commands::search`).
+    #[serde(flatten)]
+    pub extra: Option<crate::scripts::RowExtra>,
 }
 
 pub struct SearchEngine {
@@ -179,6 +182,7 @@ fn row(c: Candidate, highlights: Vec<u32>) -> ResultRow {
         highlights,
         score: c.score,
         hotkey: None,
+        extra: None,
     }
 }
 

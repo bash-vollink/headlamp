@@ -16,6 +16,26 @@ export interface ResultRow {
   score: number
   /** Global hotkey bound to this item, in global-shortcut syntax ("Cmd+Shift+V"). */
   hotkey: string | null
+  /** Script Commands: inputs shown next to the search field while the row is selected. */
+  arguments?: ScriptArgument[]
+  /** Script Commands: latest output of an inline script, shown instead of the subtitle. */
+  output?: Span[]
+}
+
+export interface ScriptArgument {
+  type: 'text' | 'password' | 'dropdown'
+  placeholder: string
+  optional: boolean
+  options?: { title: string; value: string }[]
+}
+
+/** A run of terminal output with its colors (src-tauri/src/scripts/ansi.rs). */
+export interface Span {
+  text: string
+  fg?: string
+  bg?: string
+  underline?: boolean
+  strike?: boolean
 }
 
 export interface SearchResponse {
@@ -32,7 +52,8 @@ export interface ShownPayload {
 }
 
 export const search = (query: string) => invoke<SearchResponse>('search', { query })
-export const activate = (id: string) => invoke<Outcome>('activate', { id })
+/** `args`: values for the row's `arguments`, in order. */
+export const activate = (id: string, args?: string[]) => invoke<Outcome>('activate', { id, arguments: args })
 export const hide = () => invoke<void>('hide')
 export const reportMetric = (name: string, value: number) =>
   invoke<void>('report_metric', { name, value })
@@ -73,7 +94,20 @@ export interface ChatView {
   placeholder?: string
   actions: Action[]
 }
-export type AnyView = View | ChatView
+/** Built-in script output view (host-only; not part of the extension protocol). */
+export interface OutputView {
+  type: 'output'
+  id?: string
+  title?: string
+  subtitle: string
+  isLoading: boolean
+  failed: boolean
+  truncated: boolean
+  error: string | null
+  output: Span[]
+  actions: Action[]
+}
+export type AnyView = View | ChatView | OutputView
 
 export interface SessionError {
   title: string
@@ -279,6 +313,40 @@ export const settingsExtDefaultParent = () => invoke<string>('settings_ext_defau
 export const settingsExtCreate = (parent: string, name: string, id: string, lang: 'ts' | 'python') =>
   invoke<{ dir: string; id: string; note: string }>('settings_ext_create', { parent, name, id, lang })
 export const settingsReveal = (path: string) => invoke<void>('settings_reveal', { path })
+// ---------------------------------------------------------------- script commands
+export interface SettingsScript {
+  /** Global id, for hotkeys. */
+  id: string
+  path: string
+  title: string
+  package: string
+  description: string | null
+  author: string | null
+  icon: string
+  mode: 'fullOutput' | 'compact' | 'silent' | 'inline'
+  hotkey: string | null
+  notes: string[]
+}
+export interface SettingsScripts {
+  folders: string[]
+  scripts: SettingsScript[]
+  problems: { path: string; errors: string[] }[]
+}
+export const settingsScripts = () => invoke<SettingsScripts>('settings_scripts')
+export const settingsSetScriptFolders = (folders: string[]) => invoke<void>('settings_set_script_folders', { folders })
+/** The system folder picker; null if cancelled. */
+export const settingsPickFolder = () => invoke<string | null>('settings_pick_folder')
+export const settingsCreateScript = (s: {
+  folder: string
+  title: string
+  lang: string
+  mode: string
+  icon: string
+  argument: boolean
+}) => invoke<string>('settings_create_script', { ...s })
+export const settingsOpenScript = (path: string, reveal: boolean) => invoke<void>('settings_open_script', { path, reveal })
+export const onScriptsChanged = (cb: () => void): Promise<UnlistenFn> => listen('scripts:changed', () => cb())
+
 export const onSettingsNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
   listen<string>('settings:navigate', (e) => cb(e.payload))
 export const settingsClose = () => invoke<void>('settings_close')

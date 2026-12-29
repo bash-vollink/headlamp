@@ -109,7 +109,7 @@ pub fn open(app: &AppHandle) {
 }
 
 /// Open the Settings window at a page ("general", "hotkeys", "shortcuts", "answers",
-/// "ext:<extension id>"). Any thread.
+/// "scripts", "ext:<extension id>"). Any thread.
 pub fn open_page(app: &AppHandle, page: Option<String>) {
     panel::hide(app);
     panel::on_main(app, move |app| {
@@ -992,4 +992,171 @@ fn gui_has(state: &AppState, id: &str) -> bool {
 pub fn settings_reveal(path: String) {
     let p = crate::config::expand_tilde(&path);
     let _ = std::process::Command::new("/usr/bin/open").arg(p).spawn();
+}
+
+// ------------------------------------------------- script commands
+
+#[derive(Serialize)]
+pub struct ScriptSettings {
+    folders: Vec<String>,
+    #[serde(flatten)]
+    list: Value,
+}
+
+/// Script folders, the scripts in them and the ones that didn't load.
+#[tauri::command]
+pub fn settings_scripts(state: State<'_, AppState>) -> ScriptSettings {
+    let mut list = state.scripts.settings_list();
+    let cfg = state.config.read();
+    for s in list["scripts"].as_array_mut().into_iter().flatten() {
+        let hotkey = s["id"].as_str().and_then(|id| cfg.global_hotkey(id));
+        s["hotkey"] = serde_json::json!(hotkey);
+    }
+    ScriptSettings {
+        folders: cfg.scripts.folders.clone(),
+        list,
+    }
+}
+
+/// Replace the script folders and load them. New folders must exist.
+#[tauri::command]
+pub async fn settings_set_script_folders(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folders: Vec<String>,
+) -> Result<(), String> {
+    let before = state.config.read().scripts.folders.clone();
+    let mut clean: Vec<String> = Vec::new();
+    for f in &folders {
+        let f = f.trim();
+        let f = if f.len() > 1 {
+            f.trim_end_matches('/')
+        } else {
+            f
+        };
+        if f.is_empty() || clean.iter().any(|c| c == f) {
+            continue;
+        }
+        if !before.iter().any(|b| b == f) {
+            check_script_folder(f)?;
+        }
+        clean.push(f.to_owned());
+    }
+    save_script_folders(&app, &state, clean).await
+}
+
+fn check_script_folder(folder: &str) -> Result<(), String> {
+    let path = crate::config::expand_tilde(folder);
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if folder == "~" || path.parent().is_none() || Some(&path) == home.as_ref() {
+        return Err("Pick a folder just for scripts, not your whole home folder or disk".into());
+    }
+    if !path.is_absolute() {
+        return Err(format!("{folder} must start with / or ~/"));
+    }
+    if !path.is_dir() {
+        return Err(format!("{folder} isn't a folder"));
+    }
+    Ok(())
+}
+
+async fn save_script_folders(
+    app: &AppHandle,
+    state: &AppState,
+    folders: Vec<String>,
+) -> Result<(), String> {
+    let expanded = {
+        let mut cfg = state.config.write();
+        cfg.scripts.folders = folders;
+        cfg.expanded_script_folders()
+    };
+    persist(app, state)?;
+    let scripts = state.scripts.clone();
+    tauri::async_runtime::spawn_blocking(move || scripts.set_folders(expanded))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The system folder picker. None if cancelled.
+#[tauri::command]
+pub async fn settings_pick_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file();
+        if let Some(w) = app.get_webview_window(WINDOW) {
+            dialog = dialog.set_parent(&w);
+        }
+        dialog
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| shorten_home(&p.to_string_lossy()))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn shorten_home(path: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_owned(),
+    }
+}
+
+/// Create Script Command: write a template into `folder` (added to the script
+/// folders if it's new) and return its path.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn settings_create_script(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder: String,
+    title: String,
+    lang: String,
+    mode: String,
+    icon: String,
+    argument: bool,
+) -> Result<String, String> {
+    let folder = folder.trim().trim_end_matches('/').to_owned();
+    let dir = crate::config::expand_tilde(&folder);
+    let mut folders = state.config.read().scripts.folders.clone();
+    let covered = folders
+        .iter()
+        .any(|f| dir.starts_with(crate::config::expand_tilde(f)));
+    if !covered {
+        if folder == "~" || !dir.is_absolute() {
+            return Err("Pick a folder for scripts, like ~/scripts".into());
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{folder}: {e}"))?;
+        check_script_folder(&folder)?;
+    }
+    let path = crate::scripts::create::create(
+        &dir,
+        &crate::scripts::create::Options {
+            title: &title,
+            lang: &lang,
+            mode: &mode,
+            icon: &icon,
+            argument,
+        },
+    )?;
+    if !covered {
+        folders.push(folder);
+    }
+    save_script_folders(&app, &state, folders).await?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Edit a script (or one with a problem), or show it in Finder.
+#[tauri::command]
+pub fn settings_open_script(path: String, reveal: bool) -> Result<(), String> {
+    let p = std::path::Path::new(&path);
+    if !p.exists() {
+        return Err(format!("{path} no longer exists"));
+    }
+    if reveal {
+        crate::files::os::reveal(p)
+    } else {
+        crate::scripts::open_in_editor(p)
+    }
 }

@@ -27,7 +27,9 @@ Developer ID identity and the `bv-notary` notarytool profile (override with
 store-credentials bv-notary …`) in the user's keychain; never print or copy those credentials. Check the install with
 `pgrep -fl Headlamp`, `codesign --verify --deep --strict` and `spctl -a -vv`, not
 with synthetic keypresses. The app quits cleanly on SIGTERM (stops extensions).
-Entitlements live in `src-tauri/Entitlements.plist` (currently none needed).
+Entitlements live in `src-tauri/Entitlements.plist` (only apple-events, for Script Commands).
+Rebuild before running `target/debug/headlamp <subcommand>`: a binary that doesn't know the
+subcommand starts a second GUI.
 
 **Releases:** pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (see README →
 Releases and updates). Never print or copy the update signing key
@@ -59,6 +61,7 @@ src/                          React UI (one window, label "main")
   lib/keys.ts, markdown.ts    shortcut matching/formatting; markdown with raw HTML escaped
   lib/listState.ts            per-view search text and selection, kept across push/pop
   components/ExtensionView.tsx list/detail/form/error views for extension sessions
+  components/ScriptsPage.tsx  Settings → Script Commands; Spans.tsx: colored script output
   components/ActionsMenu.tsx  the ⌘K menu; Footer.tsx: toast + primary action hint
   components/SettingsWindow.tsx the Settings window (second webview, `index.html?window=settings`, see main.tsx):
                               sidebar, hotkey/shortcut lists with key recorder, Answers, extension preference pages
@@ -91,7 +94,7 @@ src-tauri/
   src/bench.rs                HEADLAMP_BENCH self-benchmark
   src/providers/mod.rs        Provider trait, Item, Outcome, Registry, global ids
   src/providers/apps/         first provider: scan.rs, icons.rs (icon:// scheme), watch.rs
-  src/main.rs                 `headlamp ext …` goes to the harness CLI, `headlamp login-item …` to start at login; anything else starts the GUI
+  src/main.rs                 `headlamp ext …` goes to the harness CLI, `headlamp script …` to the script CLI, `headlamp login-item …` to start at login; anything else starts the GUI
   src/extensions/             extension system (see docs/extensions/)
     schema.rs                 embeds extensions/schema/protocol.schema.json; validate(def, value)
     rpc.rs                    JSON-RPC 2.0 parsing/building, error codes
@@ -118,12 +121,17 @@ src-tauri/
                               ChatView, ConversationsView, ProvidersView), client.rs (OpenAI-compatible HTTP +
                               SSE, error mapping, in-process mock server for tests), profiles.rs
                               (ai-providers.json; keys in Keychain service dev.headlamp.launcher.ai), store.rs
-  src/platform/               clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), login_item.rs (start at login via SMAppService; macOS holds the state, not config.json), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
+  src/scripts/                Script Commands provider ("script"): meta.rs (Raycast header format), scan.rs (folders),
+                              run.rs (processes), ansi.rs (colors), icons.rs, create.rs (templates), cli.rs
+                              (`headlamp script check|run`), mod.rs (launching by mode, inline refresh, views)
+  src/platform/               hud.rs (floating message while the panel is closed), clipboard.rs (concealed, expiring), keychain.rs, paste.rs (AX + Cmd+V), login_item.rs (start at login via SMAppService; macOS holds the state, not config.json), shellenv.rs (login PATH), signals.rs (SIGTERM → clean exit)
 extensions/
   schema/protocol.schema.json SOURCE OF TRUTH for the manifest, views and every method
   sdk/typescript/             protocol.ts (types) + headlamp.ts (SDK); sdk/python/headlamp.py
   examples/                   hello-ts, unicode-py (raw), hello-py-helper; each has test/harness.json
   test-fixtures/misbehaving/  a deliberately broken extension for failure handling
+docs/script-commands.md       Script Commands: header, modes, arguments (keep in step with src/scripts/meta.rs)
+examples/scripts/             one script per mode; a cargo test checks they load without warnings
 docs/extensions/              agent-oriented extension docs
 scripts/                      build.sh (sign/notarize/install; build number = git commit count),
                               (--release: signed update files), version.sh (bump the version in package.json/Cargo.toml/tauri.conf.json), test-extensions.sh, sync-sdk.sh,
@@ -199,6 +207,11 @@ platform-neutral and tested in `rank.rs`/`backend.rs`. Spotlight can't query
 `kMDItemPath`, so exclusions are post-filters, and a scope that directly contains an
 excluded folder is split into its children so Spotlight never gathers ~/Library.
 `cargo test files::tests::live -- --ignored --nocapture` runs real searches.
+
+Script rules: never log arguments or output. The header format is Raycast's; don't add keys
+or change what one means, so scripts stay portable. The `"output"` view is host-only, like
+`"chat"`. macOS holds Headlamp responsible for what scripts do, hence the apple-events
+entitlement and `NSAppleEventsUsageDescription`.
 
 Clipboard rules: never log or print clipboard content (only kinds, sizes, counts);
 tests use a private `NSPasteboard::pasteboardWithUniqueName()`, never the general

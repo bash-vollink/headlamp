@@ -74,6 +74,17 @@ pub trait Provider: Send + Sync + 'static {
 
     /// Run the item. Called off the main thread.
     fn activate(&self, app: &AppHandle, item_id: &str) -> ProviderResult<Outcome>;
+
+    /// Run the item with the arguments typed next to the search field
+    /// (`ResultRow::arguments`). Called off the main thread.
+    fn activate_with(
+        &self,
+        app: &AppHandle,
+        item_id: &str,
+        _arguments: Vec<String>,
+    ) -> ProviderResult<Outcome> {
+        self.activate(app, item_id)
+    }
 }
 
 /// All registered providers, in registration order.

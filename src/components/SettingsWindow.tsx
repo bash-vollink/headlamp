@@ -1,6 +1,6 @@
 // The Settings window (a normal macOS window, label "settings", opened by
 // settings::open): sidebar with General, Global Hotkeys, Keyboard Shortcuts, Answers,
-// File Search and one page per extension (preferences + command hotkeys). Changes save to
+// File Search, Script Commands and one page per extension (preferences + command hotkeys). Changes save to
 // config.json / extension-preferences.json / Keychain immediately and apply
 // live; Rust validates everything (see src-tauri/src/settings.rs).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,12 +8,14 @@ import * as ipc from '../lib/ipc'
 import type { SettingsData, Shortcut } from '../lib/ipc'
 import { fuzzyFilter } from '../lib/fuzzy'
 import { formatGlobal, formatShortcut, matchesShortcut, recordKey } from '../lib/keys'
+import { HotkeyButton } from './HotkeyButton'
 import { Icon } from './Icon'
+import { ScriptsPage } from './ScriptsPage'
 import { key } from '../lib/keymap'
 
 type ListTab = 'hotkeys' | 'shortcuts' | 'hyper' | 'answers'
 /** A list page, `ext:<extension id>`, or one of the extension tools. */
-type Page = 'general' | ListTab | 'files' | `ext:${string}` | 'ext-install' | 'ext-create'
+type Page = 'general' | ListTab | 'files' | 'scripts' | `ext:${string}` | 'ext-install' | 'ext-create'
 const LIST_PAGES: [ListTab, string, string][] = [
   ['hotkeys', 'Global Hotkeys', '⌨️'],
   ['shortcuts', 'Keyboard Shortcuts', '⌘'],
@@ -444,7 +446,7 @@ export function SettingsWindow() {
 
   // ⌘W closes the window (there's no menu bar to do it); ⌃Tab cycles pages.
   useEffect(() => {
-    const pages: Page[] = ['general', ...LIST_PAGES.map(([t]) => t), 'files', ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
+    const pages: Page[] = ['general', ...LIST_PAGES.map(([t]) => t), 'files', 'scripts', ...(exts?.extensions ?? []).map((e) => `ext:${e.id}` as Page)]
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.code === 'KeyW') {
         e.preventDefault()
@@ -477,6 +479,10 @@ export function SettingsWindow() {
         <button className={`side-item${page === 'files' ? ' on' : ''}`} onClick={() => setPage('files')}>
           <span className="side-icon">🔎</span>
           File Search
+        </button>
+        <button className={`side-item${page === 'scripts' ? ' on' : ''}`} onClick={() => setPage('scripts')}>
+          <span className="side-icon">📜</span>
+          Script Commands
         </button>
         <div className="side-section">Extensions</div>
         {(exts?.extensions ?? []).map((e) => (
@@ -517,6 +523,8 @@ export function SettingsWindow() {
           <GeneralPage />
         ) : page === 'files' ? (
           <FileSearchPage />
+        ) : page === 'scripts' ? (
+          <ScriptsPage />
         ) : page === 'ext-install' ? (
           <InstallPage
             onInstalled={(id) => {
@@ -1284,59 +1292,5 @@ function PrefField(props: {
         {p.description && <span className="field-info">{p.description}</span>}
       </span>
     </label>
-  )
-}
-
-/** A button that shows a command's global hotkey and records a new one when clicked. */
-function HotkeyButton({ target }: { target: string }) {
-  const [hotkey, setHotkey] = useState<string | null>(null)
-  const [recording, setRecording] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => {
-    void ipc.settingsGet().then((d) => setHotkey(d.commands.find((c) => c.id === target)?.hotkey ?? null))
-  }, [target])
-  useEffect(load, [load])
-
-  useEffect(() => {
-    if (!recording) return
-    void ipc.hotkeysSuspend(true)
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      const r = recordKey(e, 'global')
-      if (r.kind === 'pending') return
-      if (r.kind === 'invalid') return setError(r.reason)
-      setRecording(false)
-      if (r.kind === 'cancel') return
-      const next = r.kind === 'global' ? r.text : null
-      ipc.settingsSetHotkey(target, next).then(
-        () => {
-          setError(null)
-          load()
-        },
-        (err) => setError(String(err)),
-      )
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      void ipc.hotkeysSuspend(false)
-    }
-  }, [recording, target, load])
-
-  return (
-    <span className="hotkey-button-wrap">
-      {error && <span className="form-error">{error}</span>}
-      <button
-        className={`kbd-cell btn-kbd${recording ? ' recording' : hotkey ? '' : ' empty-cell'}`}
-        onClick={() => {
-          setError(null)
-          setRecording((r) => !r)
-        }}
-        title="Click, then press the shortcut. Esc cancels, ⌫ removes it."
-      >
-        {recording ? 'Press keys…' : hotkey ? formatGlobal(hotkey) : 'Record Hotkey'}
-      </button>
-    </span>
   )
 }

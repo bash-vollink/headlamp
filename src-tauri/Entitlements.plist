@@ -6,7 +6,13 @@
   needs no JIT or unsigned-memory exceptions. Spawning extension processes, the
   Keychain, NSPasteboard and CGEvent paste (Accessibility, a TCC grant) need none
   either. Add exceptions here only with a concrete reason.
+
+  automation.apple-events: Script Commands run osascript, and macOS holds Headlamp
+  responsible for its Apple events. Without this it refuses them without asking.
 -->
 <plist version="1.0">
-<dict/>
+<dict>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
 </plist>
