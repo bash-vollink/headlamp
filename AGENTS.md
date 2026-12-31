@@ -73,7 +73,7 @@ src-tauri/
   icons/tray/                 menu bar template icon
   src/lib.rs                  entry: builds AppState, registers providers, plugins, commands
   src/panel.rs                NSPanel conversion, show/hide/toggle, positioning, on_main()
-  src/hyper.rs                Hyper Key: hidutil key → F18 mapping (merged with the user's), HID event
+  src/hyper.rs                Hyper Key: key → F18 mapping (IOKit, merged into each device's own list), HID event
                               tap adding ⌃⌥⇧⌘ while F18 is held, Caps Lock toggle via IOKit
   src/updates.rs              update checks (tauri-plugin-updater, GitHub Releases latest.json), Install/Later prompt
   src/version.rs              version (CARGO_PKG_VERSION) + build number/commit from build.sh env

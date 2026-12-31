@@ -2,8 +2,9 @@
 //! any global hotkey can be "Hyper+letter" without clashing with app shortcuts.
 //!
 //! Two layers, as other hyper-key tools on macOS do it:
-//! 1. `hidutil` maps the chosen key to F18 at the HID level (a user key mapping,
-//!    merged with any others the user has; removed again when disabled or on quit).
+//! 1. A user key mapping (what `hidutil` sets) turns the chosen key into F18 at
+//!    the HID level, merged into each keyboard's own list; removed again when
+//!    disabled or on quit.
 //! 2. An event tap at the HID location swallows F18 and, while it is held, adds
 //!    the hyper modifier flags to every key event, so the system, other apps and
 //!    our own global hotkeys see ⌃⌥⇧⌘+key. A quick press alone can toggle Caps
@@ -14,8 +15,12 @@
 
 use crate::config::HyperConfig;
 use crate::platform::paste;
-use core_foundation::base::TCFType;
+use core_foundation::array::{CFArray, CFArrayRef};
+use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopCommonModes};
+use core_foundation::string::{CFString, CFStringRef};
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
     CGEventType, CallbackResult, EventField,
@@ -64,7 +69,7 @@ pub fn is_valid_alone(id: &str) -> bool {
 }
 
 /// Apply the configuration: install or remove the key mapping, start the tap.
-/// Errors are also kept for `problem()`. Call off the main thread (runs hidutil).
+/// Errors are also kept for `problem()`. Call off the main thread (talks to every HID service).
 pub fn apply(cfg: &HyperConfig) -> Result<(), String> {
     INCLUDE_SHIFT.store(cfg.include_shift, Ordering::SeqCst);
     ALONE_ACTION.store(
@@ -118,76 +123,144 @@ pub fn is_active() -> bool {
 
 // ------------------------------------------------------------- key mapping
 
-/// (src, dst) pairs from `hidutil property --get UserKeyMapping` output, e.g.
-/// `( { HIDKeyboardModifierMappingDst = 30064771181; HIDKeyboardModifierMappingSrc = 30064771129; } )`.
-pub fn parse_mappings(text: &str) -> Vec<(u64, u64)> {
-    let mut out = Vec::new();
-    let (mut src, mut dst) = (None, None);
-    for raw in text.split(['{', '}', ';', '\n']) {
-        let t = raw.trim();
-        let num = |name: &str| {
-            t.strip_prefix(name)
-                .and_then(|r| r.trim().strip_prefix('='))
-                .and_then(|v| v.trim().parse::<u64>().ok())
-        };
-        if let Some(v) = num("HIDKeyboardModifierMappingSrc") {
-            src = Some(v);
-        } else if let Some(v) = num("HIDKeyboardModifierMappingDst") {
-            dst = Some(v);
-        }
-        if let (Some(s), Some(d)) = (src, dst) {
-            out.push((s, d));
-            (src, dst) = (None, None);
-        }
-    }
-    out
-}
-
 /// The new mapping list: everything the user had, minus any Hyper Key mapping
-/// (ours, from any candidate key) and anything else mapping our source key.
+/// (ours, from any candidate key), anything else mapping our source key, and
+/// repeated entries (0.8.0 and earlier wrote each one back many times over).
 pub fn merged(existing: &[(u64, u64)], src: Option<u64>) -> Vec<(u64, u64)> {
     let ours = |s: u64, d: u64| d == PAGE | F18_USAGE && KEYS.iter().any(|k| PAGE | k.2 == s);
-    let mut v: Vec<(u64, u64)> = existing
-        .iter()
-        .copied()
-        .filter(|&(s, d)| !ours(s, d) && Some(s) != src.map(|u| PAGE | u))
-        .collect();
+    let mut v: Vec<(u64, u64)> = Vec::new();
+    for &(s, d) in existing {
+        if !ours(s, d) && Some(s) != src.map(|u| PAGE | u) && !v.contains(&(s, d)) {
+            v.push((s, d));
+        }
+    }
     if let Some(u) = src {
         v.push((PAGE | u, PAGE | F18_USAGE));
     }
     v
 }
 
-fn hidutil(args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("/usr/bin/hidutil")
-        .args(args)
-        .output()
-        .map_err(|e| format!("couldn't run hidutil: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "hidutil failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOHIDEventSystemClientCreateSimpleClient(allocator: CFTypeRef) -> CFTypeRef;
+    fn IOHIDEventSystemClientCopyProperty(client: CFTypeRef, key: CFStringRef) -> CFTypeRef;
+    fn IOHIDEventSystemClientSetProperty(client: CFTypeRef, key: CFStringRef, v: CFTypeRef) -> u8;
+    fn IOHIDEventSystemClientCopyServices(client: CFTypeRef) -> CFArrayRef;
+    fn IOHIDServiceClientCopyProperty(service: CFTypeRef, key: CFStringRef) -> CFTypeRef;
+    fn IOHIDServiceClientSetProperty(service: CFTypeRef, key: CFStringRef, v: CFTypeRef) -> u8;
+    fn IOHIDServiceClientConformsTo(service: CFTypeRef, page: u32, usage: u32) -> u32;
 }
 
-fn remap(src: Option<u64>) -> Result<(), String> {
-    let existing = parse_mappings(&hidutil(&["property", "--get", "UserKeyMapping"])?);
-    let next = merged(&existing, src);
-    if next == existing {
-        return Ok(());
-    }
-    let items: Vec<String> = next
+const MAP_KEY: &str = "UserKeyMapping";
+const SRC_KEY: &str = "HIDKeyboardModifierMappingSrc";
+const DST_KEY: &str = "HIDKeyboardModifierMappingDst";
+
+/// (src, dst) pairs of a `UserKeyMapping` value.
+fn decode(value: &CFType) -> Vec<(u64, u64)> {
+    let Some(list) = value.downcast::<CFArray>() else {
+        return Vec::new();
+    };
+    let num = |dict: &CFDictionary, key: &'static str| {
+        let key = CFString::from_static_string(key);
+        let v = *dict.find(key.as_CFTypeRef())?;
+        let v = unsafe { CFType::wrap_under_get_rule(v) };
+        v.downcast::<CFNumber>()?.to_i64().map(|n| n as u64)
+    };
+    list.iter()
+        .filter_map(|item| {
+            let dict = unsafe { CFType::wrap_under_get_rule(*item) }.downcast::<CFDictionary>()?;
+            Some((num(&dict, SRC_KEY)?, num(&dict, DST_KEY)?))
+        })
+        .collect()
+}
+
+fn encode(pairs: &[(u64, u64)]) -> CFType {
+    let dicts: Vec<_> = pairs
         .iter()
-        .map(|(s, d)| {
-            format!(
-                r#"{{"HIDKeyboardModifierMappingSrc":{s},"HIDKeyboardModifierMappingDst":{d}}}"#
-            )
+        .map(|&(s, d)| {
+            CFDictionary::from_CFType_pairs(&[
+                (
+                    CFString::from_static_string(SRC_KEY),
+                    CFNumber::from(s as i64),
+                ),
+                (
+                    CFString::from_static_string(DST_KEY),
+                    CFNumber::from(d as i64),
+                ),
+            ])
         })
         .collect();
-    let json = format!(r#"{{"UserKeyMapping":[{}]}}"#, items.join(","));
-    hidutil(&["property", "--set", &json]).map(|_| ())
+    CFArray::from_CFTypes(&dicts).into_CFType()
+}
+
+/// Map `src` to F18 on every keyboard, or remove our mapping (`None`).
+///
+/// Every HID service has its own list, and other apps (BetterDisplay, say) set
+/// different ones per device, so each list is edited separately. Never join
+/// them: writing the union to all devices multiplies it every time. The
+/// system-wide value is edited too, for keyboards connected later; writing it
+/// overwrites every service, so the services are read first and written last.
+fn remap(src: Option<u64>) -> Result<(), String> {
+    let key = CFString::from_static_string(MAP_KEY);
+    let key = key.as_concrete_TypeRef();
+    let read = |v: CFTypeRef| {
+        if v.is_null() {
+            return Vec::new();
+        }
+        decode(&unsafe { CFType::wrap_under_create_rule(v) })
+    };
+    unsafe {
+        let client = IOHIDEventSystemClientCreateSimpleClient(std::ptr::null());
+        if client.is_null() {
+            return Err("couldn't reach the macOS keyboard system".into());
+        }
+        let client = CFType::wrap_under_create_rule(client);
+        let services = IOHIDEventSystemClientCopyServices(client.as_CFTypeRef());
+        if services.is_null() {
+            return Err("couldn't list the connected keyboards".into());
+        }
+        let services = CFArray::<CFType>::wrap_under_create_rule(services);
+        let own: Vec<_> = services
+            .iter()
+            .map(|s| {
+                let s = s.as_CFTypeRef();
+                let keyboard = IOHIDServiceClientConformsTo(s, 1, 6) != 0;
+                (s, keyboard, read(IOHIDServiceClientCopyProperty(s, key)))
+            })
+            .collect();
+
+        let system = read(IOHIDEventSystemClientCopyProperty(
+            client.as_CFTypeRef(),
+            key,
+        ));
+        let next = merged(&system, src);
+        let rewrite = next != system;
+        if rewrite {
+            let v = encode(&next);
+            if IOHIDEventSystemClientSetProperty(client.as_CFTypeRef(), key, v.as_CFTypeRef()) == 0
+            {
+                return Err("macOS refused the key mapping".into());
+            }
+        }
+        let mut failed = 0;
+        for (service, keyboard, existing) in &own {
+            let next = merged(existing, src.filter(|_| *keyboard));
+            if !rewrite && next == *existing {
+                continue;
+            }
+            let v = encode(&next);
+            let ok = IOHIDServiceClientSetProperty(*service, key, v.as_CFTypeRef()) != 0;
+            if !ok && *keyboard {
+                failed += 1;
+            }
+        }
+        if failed > 0 {
+            return Err(format!(
+                "macOS refused the key mapping for {failed} keyboard(s)"
+            ));
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------- state machine
@@ -421,13 +494,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_hidutil_output() {
-        let text = "(\n        {\n        HIDKeyboardModifierMappingDst = 30064771181;\n        HIDKeyboardModifierMappingSrc = 30064771129;\n    },\n        {\n        HIDKeyboardModifierMappingSrc = 30064771300;\n        HIDKeyboardModifierMappingDst = 30064771296;\n    }\n)\n";
-        assert_eq!(
-            parse_mappings(text),
-            vec![(0x700000039, 0x70000006D), (0x7000000E4, 0x7000000E0)]
-        );
-        assert!(parse_mappings("(null)\n").is_empty());
+    fn mappings_survive_a_round_trip() {
+        // The second source is a vendor-page key wider than 32 bits.
+        let pairs = vec![
+            (PAGE | 0x39, PAGE | F18_USAGE),
+            (0xFF0100000021, PAGE | 0x69),
+        ];
+        assert_eq!(decode(&encode(&pairs)), pairs);
+        assert!(decode(&encode(&[])).is_empty());
+        assert!(decode(&CFString::new("not a list").into_CFType()).is_empty());
+    }
+
+    #[test]
+    fn repeated_mappings_collapse() {
+        let a = (0xC000000E2, PAGE | 0x6B);
+        let b = (0xC000000E9, PAGE | 0x6E);
+        let ours = (PAGE | 0xE6, PAGE | F18_USAGE);
+        let polluted: Vec<_> = [a, b, ours].repeat(2000);
+        assert_eq!(merged(&polluted, None), vec![a, b]);
+        let once = merged(&polluted, Some(0xE6));
+        assert_eq!(once, vec![a, b, ours]);
+        assert_eq!(merged(&once, Some(0xE6)), once, "applying again is stable");
     }
 
     #[test]
