@@ -2,8 +2,19 @@ import { useCallback, useEffect, useState } from 'react'
 import * as ipc from '../lib/ipc'
 import { formatGlobal, recordKey } from '../lib/keys'
 
+type HotkeyProps = {
+  target: string
+  /** The current hotkey, if the caller already knows it. */
+  saved?: string | null
+}
+
 /** A button that shows a command's global hotkey and records a new one when clicked. */
-export function HotkeyButton({ target, saved }: { target: string; /** The current hotkey, if the caller already knows it. */ saved?: string | null }) {
+export function HotkeyButton(props: HotkeyProps) {
+  // Reset local edits when the caller supplies a different command or shortcut.
+  return <HotkeyRecorder key={JSON.stringify(props)} {...props} />
+}
+
+function HotkeyRecorder({ target, saved }: HotkeyProps) {
   const [hotkey, setHotkey] = useState<string | null>(saved ?? null)
   const [recording, setRecording] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -12,7 +23,6 @@ export function HotkeyButton({ target, saved }: { target: string; /** The curren
   }, [target])
   useEffect(() => {
     if (saved === undefined) load()
-    else setHotkey(saved)
   }, [load, saved])
 
   useEffect(() => {
